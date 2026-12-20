@@ -27,7 +27,7 @@ douban.get('/search', async (c) => {
     const config = c.get('config')
     const requestId = c.get('requestId')
     const startedAt = c.get('startedAt')
-    const origin = c.req.header('origin') ?? null
+    const origin = c.get('corsOrigin') ?? null
 
     const query = c.req.query('q')?.trim()
     if (!query) {
@@ -74,7 +74,7 @@ douban.get('/cookie-status', async (c) => {
     const config = c.get('config')
     const requestId = c.get('requestId')
     const startedAt = c.get('startedAt')
-    const origin = c.req.header('origin') ?? null
+    const origin = c.get('corsOrigin') ?? null
 
     const client = await getHttpClient(config)
     const health = await checkDoubanCookie(client, config, {

@@ -1,6 +1,7 @@
 import type {AppConfig, ProviderBaseData, ProviderSite} from '../types'
 import type {HttpClient} from '../lib/http'
 import {ApiError} from '../lib/errors'
+import {redactUrl} from '../lib/redact'
 
 export const DEFAULT_UA =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36'
@@ -22,12 +23,13 @@ export async function requestJson<T>(
         headers: {accept: 'application/json', 'user-agent': DEFAULT_UA, ...(options.headers ?? {})},
     })
 
+    const safeUrl = redactUrl(url)
     if (response.status === 404) {
-        throw ApiError.notFound(`上游未找到资源: ${url}`)
+        throw ApiError.notFound(`上游未找到资源: ${safeUrl}`)
     }
     if (!response.ok) {
         throw ApiError.upstreamError(`上游返回 HTTP ${response.status}`, {
-            url,
+            url: safeUrl,
             status: response.status,
         })
     }
@@ -36,7 +38,7 @@ export async function requestJson<T>(
     try {
         return JSON.parse(text) as T
     } catch {
-        throw ApiError.upstreamError('上游返回的不是合法 JSON', {url})
+        throw ApiError.upstreamError('上游返回的不是合法 JSON', {url: safeUrl})
     }
 }
 
@@ -59,12 +61,13 @@ export async function requestText(
         headers: {'user-agent': DEFAULT_UA, ...(options.headers ?? {})},
     })
 
+    const safeUrl = redactUrl(url)
     if (response.status === 404) {
-        throw ApiError.notFound(`上游未找到资源: ${url}`)
+        throw ApiError.notFound(`上游未找到资源: ${safeUrl}`)
     }
     if (!response.ok) {
         throw ApiError.upstreamError(`上游返回 HTTP ${response.status}`, {
-            url,
+            url: safeUrl,
             status: response.status,
         })
     }

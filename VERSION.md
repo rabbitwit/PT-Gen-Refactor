@@ -1,6 +1,19 @@
 # 版本更新说明
 
-## v2.0.0 (当前版本)
+## v2.0.1 (当前版本)
+
+### 修复与加固
+
+- 安全：受保护响应统一 `Cache-Control: private, no-store` 与 `Vary: Authorization, Cookie`；错误响应、上游 URL 与日志统一脱敏（含 5xx、后端与静态库错误）
+- 安全：限流先于鉴权，支持可信代理解析客户端 IP（`TRUST_PROXY` / Cloudflare / Bun `requestIP`），公开 GET 与 405 同样受限；拒绝通过 `?key=` 传递 API Token；CORS 仅放行白名单 Origin
+- 安全：PoW 挑战支持共享存储防重放（D1 / 文件系统原子抢占），`nonce` 过期与一次性校验；缓存键与静态库路径增加目录穿越防护
+- 稳定性：请求超时覆盖响应头与响应体读取；冷缓存并发 miss 合并；评分刷新失败后退避；静态库多镜像并发竞速并中止慢请求；旧缓存条目按 TTL 过期
+- 缓存：TMDb `full=false` 静态库回退裁剪 full-only 字段；Trakt 静态库改用扁平 `trakt/<slug>.json` 路径并跳过数字 ID，减少无效请求
+- 兼容性：修复 Bun 入口客户端 IP；补充 Vercel / EdgeOne 适配器本地验证；补充 Wrangler 4.176+ 本地 `.dev.vars` 与 `.env` 覆盖 `[vars]` 的说明
+- 前端：安全封装 localStorage；请求超时覆盖响应体读取
+- 工程化：新增 14 个测试文件 / 59 项测试，CI 覆盖类型检查、测试与前后端构建；补充 lockfile；依赖审计 0 漏洞；OpenAPI / 文档页同步
+
+## v2.0.0
 
 ### 重构
 

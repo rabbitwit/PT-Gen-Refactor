@@ -1,5 +1,6 @@
 import type {ProviderSite} from '../types'
 import {ApiError} from './errors'
+import {isSafeCacheSegment} from './cache-key'
 
 /** 豆瓣 subject id 是纯数字 */
 export function normalizeDoubanId(raw: string): string {
@@ -96,6 +97,28 @@ export function normalizeDetailId(
 
     if (site === 'douban') id = normalizeDoubanId(id)
     else if (site === 'imdb') id = normalizeImdbId(id)
+    else if (site === 'douban_book') id = assertNumericId(id, /^\d{4,12}$/, site, '1084336')
+    else if (site === 'bangumi') id = assertNumericId(id, /^\d+$/, site, '12345')
+    else if (site === 'steam') id = assertNumericId(id, /^\d+$/, site, '570')
+    else if (site === 'melon') id = assertNumericId(id, /^\d+$/, site, '10546051')
+    else if (site === 'tmdb') id = assertNumericId(id, /^\d+$/, site, '550')
+    else if (site === 'trakt' || site === 'qq_music') id = assertSafeId(id, site)
+    // 红果短剧支持直接传链接，其 sid 在 resolveHongguoTarget 中提取；
+    // 缓存层还会对非安全字符做哈希兜底，避免链接里的 / 与 .. 进入对象键。
 
     return {sid: id, type}
+}
+
+function assertNumericId(value: string, pattern: RegExp, site: ProviderSite, example: string): string {
+    if (!pattern.test(value)) {
+        throw new ApiError('INVALID_SOURCE_ID', `${site} ID 格式不正确: "${value}"，示例: ${example}`)
+    }
+    return value
+}
+
+function assertSafeId(value: string, site: ProviderSite): string {
+    if (!isSafeCacheSegment(value) || value.length > 128) {
+        throw new ApiError('INVALID_SOURCE_ID', `${site} ID 格式不正确: "${value}"`)
+    }
+    return value
 }

@@ -1,3 +1,5 @@
+import {redactUrl} from './redact'
+
 export const MAX_REDIRECTS = 5
 
 export function isRedirectStatus(status: number): boolean {
@@ -5,7 +7,7 @@ export function isRedirectStatus(status: number): boolean {
 }
 
 export function tooManyRedirectsError(url: string): Error {
-    return new Error(`重定向次数超过 ${MAX_REDIRECTS} 次: ${url}`)
+    return new Error(`重定向次数超过 ${MAX_REDIRECTS} 次: ${redactUrl(url)}`)
 }
 
 /** 与 fetch 一致：303 一律转 GET；301/302 的 POST 也降级为 GET */

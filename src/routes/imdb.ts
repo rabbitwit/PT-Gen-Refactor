@@ -112,7 +112,7 @@ imdb.get('/search', async (c) => {
     const config = c.get('config')
     const requestId = c.get('requestId')
     const startedAt = c.get('startedAt')
-    const origin = c.req.header('origin') ?? null
+    const origin = c.get('corsOrigin') ?? null
 
     const query = c.req.query('q')?.trim()
     if (!query) {
@@ -165,7 +165,7 @@ imdb.get('/search', async (c) => {
         cacheTtlSeconds: config.cacheTtlSeconds,
         rateLimit: c.get('rateLimit'),
         origin,
-        varyAuthorization: Boolean(config.apiToken),
+        varyAuthorization: Boolean(config.apiToken || config.authSecret),
     })
 })
 
@@ -174,7 +174,7 @@ imdb.get('/:id', async (c) => {
     const config = c.get('config')
     const requestId = c.get('requestId')
     const startedAt = c.get('startedAt')
-    const origin = c.req.header('origin') ?? null
+    const origin = c.get('corsOrigin') ?? null
 
     const imdbId = normalizeImdbId(c.req.param('id'))
     // 默认返回全量数据；显式传 full=false 才降级为精简版
@@ -215,7 +215,7 @@ imdb.get('/:id', async (c) => {
         cacheTtlSeconds: config.cacheTtlSeconds,
         rateLimit: c.get('rateLimit'),
         origin,
-        varyAuthorization: Boolean(config.apiToken),
+        varyAuthorization: Boolean(config.apiToken || config.authSecret),
     })
 })
 

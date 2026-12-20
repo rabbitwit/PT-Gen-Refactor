@@ -7,7 +7,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 if (existsSync(join(root, 'frontend', 'node_modules', 'vite'))) process.exit(0)
 
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-const result = spawnSync(npm, ['--prefix', 'frontend', 'install', '--include=dev'], {
+const command = existsSync(join(root, 'frontend', 'package-lock.json')) ? 'ci' : 'install'
+const result = spawnSync(npm, ['--prefix', 'frontend', command, '--include=dev', '--no-audit', '--no-fund'], {
     cwd: root,
     stdio: 'inherit',
     shell: true,

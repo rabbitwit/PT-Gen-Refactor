@@ -83,6 +83,10 @@ function buildHeaders(hasBody) {
     return headers
 }
 
+function timeoutError() {
+    return new ApiClientError('Request timed out', {type: 'TIMEOUT', retryable: true})
+}
+
 async function send(path, options) {
     const {params = {}, timeout = 30000, method = 'GET', body, skipAuth = false} = options
     const url = new URL(path, window.location.origin)
@@ -94,8 +98,10 @@ async function send(path, options) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeout)
 
+    let response
+    let fetchError
     try {
-        const response = await fetch(url.toString(), {
+        response = await fetch(url.toString(), {
             method,
             // 会话保存在 HttpOnly Cookie 中，同源请求自动携带
             credentials: 'same-origin',
@@ -103,25 +109,37 @@ async function send(path, options) {
             body: body !== undefined ? JSON.stringify(body) : undefined,
             signal: controller.signal,
         })
-        return {response, skipAuth}
     } catch (error) {
-        if (error?.name === 'AbortError') {
-            throw new ApiClientError('Request timed out', {type: 'TIMEOUT', retryable: true})
-        }
-        throw new ApiClientError(error?.message || 'Network request failed', {
+        fetchError = error
+    }
+    if (fetchError) {
+        clearTimeout(timer)
+        if (controller.signal.aborted || fetchError?.name === 'AbortError') throw timeoutError()
+        throw new ApiClientError(fetchError?.message || 'Network request failed', {
             type: 'NETWORK_ERROR',
             retryable: true,
         })
-    } finally {
-        clearTimeout(timer)
     }
-}
 
-async function parse(response) {
+    // 响应体读取也必须在同一个超时生命周期内，避免服务端先返回响应头、
+    // 再慢慢发送 body 时前端请求无限挂起。
     let payload = null
+    let parseFailed = false
+    let bodyError
     try {
         payload = await response.json()
-    } catch {
+    } catch (error) {
+        bodyError = error
+    }
+    clearTimeout(timer)
+    if (controller.signal.aborted || bodyError?.name === 'AbortError') throw timeoutError()
+    if (bodyError) parseFailed = true
+
+    return {response, payload, parseFailed, skipAuth}
+}
+
+function parse(response, payload, parseFailed) {
+    if (parseFailed) {
         throw new ApiClientError(`Unexpected response (HTTP ${response.status})`, {
             type: 'BAD_RESPONSE',
             status: response.status,
@@ -148,14 +166,14 @@ async function parse(response) {
  * 然后重试一次。`API_TOKEN` 仅用于服务端配置的外部客户端调用。
  */
 export async function request(path, options = {}) {
-    let {response, skipAuth} = await send(path, options)
+    let {response, payload, parseFailed, skipAuth} = await send(path, options)
 
     if (response.status === 401 && !skipAuth) {
         await ensureSession()
-        ;({response} = await send(path, options))
+        ;({response, payload, parseFailed} = await send(path, options))
     }
 
-    return parse(response)
+    return parse(response, payload, parseFailed)
 }
 
 export function getConfig() {

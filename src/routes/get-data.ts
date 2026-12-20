@@ -101,7 +101,7 @@ async function loadData(
         case 'steam':
             return fetchSteam(client, config, sid)
         case 'tmdb':
-            return fetchTmdb(client, config, type ?? 'movie', sid)
+            return fetchTmdb(client, config, type ?? 'movie', sid, {full})
         case 'trakt':
             return fetchTrakt(client, config, type ?? 'movie', sid)
         case 'melon':
@@ -149,7 +149,7 @@ export async function sendProviderDetail(
     const config = c.get('config')
     const requestId = c.get('requestId')
     const startedAt = c.get('startedAt')
-    const origin = c.req.header('origin') ?? null
+    const origin = c.get('corsOrigin') ?? null
 
     // `search` / `cookie-status` 是子资源名，不能当成条目 ID 去回源
     if (RESERVED_IDS.has(rawId.trim().toLowerCase())) {

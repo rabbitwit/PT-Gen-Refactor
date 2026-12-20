@@ -22,8 +22,8 @@ PT-Gen 用来把影视、书籍、音乐与游戏站点的资源链接，整理�
 ## 注意事項
 
 <div style="color: red; font-weight: bold; font-size: medium;">
-  <p>豆瓣仍需配置 <code>DOUBAN_COOKIE</code> 才能使用</p>
-  <p>IMDb 现在默认是 GraphQL，但 Workers 上 `connect()` 常被 Cloudflare 网段拦住，建议配置Cookie</p>
+  <p>豆瓣建议配置 <code>DOUBAN_BACKEND_URL</code> 或 <code>DOUBAN_COOKIE</code>；未配置时仍会尝试网页抓取，但可能被风控</p>
+  <p>IMDb 默认走 GraphQL；Workers 上建议配置 <code>IMDB_BACKEND_URL</code>，HTML 兜底可配置 <code>IMDB_COOKIE</code> / <code>IMDB_WAF_TOKEN</code></p>
   <p>Vercel 部署的话豆瓣仍有被风控的情况发生,如果发现被风控了,那就更换Function地区</p>
 </div>
 
@@ -35,7 +35,7 @@ PT-Gen 用来把影视、书籍、音乐与游戏站点的资源链接，整理�
 | IMDb       | 电影 / 剧集      | 可选 `IMDB_COOKIE`、`IMDB_BACKEND_URL`                   | 外部后端优先；Workers 上 `connect()` 常被 Cloudflare 网段拦住，建议配置外部后端 |
 | TMDb       | 电影 / 剧集      | `TMDB_API_KEY`                                        | 官方 v3 / v4 API                                           |
 | Trakt      | 电影 / 剧集      | **必须** `TRAKT_API_CLIENT_ID`（可选 `TRAKT_ACCESS_TOKEN`） | 官方 API                                                   |
-| Bangumi    | 动画           | 无                                                     | 官方 API + 页面解析                                            |
+| Bangumi    | 动画           | 可选 `BANGUMI_ACCESS_TOKEN` | 官方 API + 页面解析                                            |
 | Steam      | 游戏           | 无                                                     | 商店页面                                                     |
 | Melon      | 音乐专辑         | 无                                                     | 页面解析                                                     |
 | 红果短剧       | 短剧           | 无                                                     | 页面解析                                                     |
@@ -45,15 +45,15 @@ PT-Gen 用来把影视、书籍、音乐与游戏站点的资源链接，整理�
 
 1. **豆瓣**：配置了 `DOUBAN_BACKEND_URL` 时优先走外部后端；否则使用 Cookie / 网页抓取。网页通道命中风控时会返回 `UPSTREAM_BLOCKED`；配置了 `DOUBAN_COOKIE` 但登录态失效时返回 `DOUBAN_COOKIE_EXPIRED`。
 2. **IMDb**：配置了 `IMDB_BACKEND_URL` 时优先走外部后端；否则尝试 GraphQL：Workers 上先试 `connect()`（`cloudflare:sockets`）裸 TCP，但 IMDb 域名在 Cloudflare 前端后面，通常会被判 `TCP Loop detected`，此时退回 `fetch`（出口仍可能被 429）；Node / Bun 直接 `fetch`；最后才回退 HTML。**Workers 上最稳的做法是配置 `IMDB_BACKEND_URL`。**
-3. **TMDb / Trakt / QQ 音乐**：只有配置了对应密钥 / Cookie 才可用，否则返回 `CONFIG_REQUIRED`（HTTP 501）。
+3. **TMDb / Trakt**：只有配置了 `TMDB_API_KEY` / `TRAKT_API_CLIENT_ID` 才可用，否则返回 `CONFIG_REQUIRED`（HTTP 501）。**QQ 音乐**使用公开接口，无需 Cookie。
 
 ## 快速开始
 
-要求：Node.js >= 20（Vercel 固定 `26.x`）。
+要求：Node.js >= 22（CI 使用 22；Vercel 按 `package.json` 的 `engines` 选择版本；EdgeOne 控制台为 24）。
 
 ```bash
-# 1. 安装后端依赖
-npm install
+# 1. 安装后端依赖（使用入库的 package-lock.json）
+npm ci
 
 # 2. 安装前端依赖（vite 在 frontend/，根目录 install 不会装到）
 npm run install:frontend
@@ -109,7 +109,7 @@ npm run build
 
 | 变量                         | 必需 |                                                                                说明                                                                                 |
 |----------------------------|:--:|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------:|
-| `API_TOKEN`                | 否  |                                                外部 API 客户端令牌：`Authorization: Bearer <token>`、`X-API-Key` 或 `?key=`                                                 |
+| `API_TOKEN`                | 否  |                                                外部 API 客户端令牌：`Authorization: Bearer <token>` 或 `X-API-Key`                                                 |
 | `AUTH_SECRET`              | 否  |                                                     **服务端**会话签名密钥；配置后启用 UI 自动 PoW 认证（不要写成 `VITE_AUTH_SECRET`）                                                     |
 | `SESSION_TTL_SECONDS`      | 否  |                                                                   UI 会话有效期，默认 `1800`（60–86400）                                                                    |
 | `POW_DIFFICULTY`           | 否  |                                                                   PoW 前导零难度，默认 `12`（8–20），越大越慢                                                                    |
@@ -121,11 +121,13 @@ npm run build
 | `TELEGRAM_CHAT_ID`         | 否  |                                                                      Telegram 告警接收方的 Chat ID                                                                      |
 | `IMDB_BACKEND_URL`         | 否  | 外部 IMDb 后端地址，只支持 `/api/v1` 接口：填 `https://<host>/api/v1/imdb`，也可只填 `https://<host>` 或 `https://<host>/api/v1`（自动补资源名）。可填多个（逗号 / 换行分隔），按顺序尝试，全部失败再回退 GraphQL / HTML |
 | `IMDB_BACKEND_TOKEN`       | 否  |                                                             外部 IMDb 后端令牌，以 `Authorization: Bearer` 发送                                                             |
-| `IMDB_COOKIE`              | 否  |                                                                    IMDb Cookie / WAF token（可选）                                                                    |
+| `IMDB_COOKIE`              | 否  |                                                                   IMDb Cookie（HTML 兜底）                                                                    |
+| `IMDB_WAF_TOKEN`           | 否  |                                                              IMDb WAF token（HTML 兜底，无需启动浏览器）                                                              |
 | `TMDB_API_KEY`             | 必填 |                                                                  TMDb v3 Key 或 v4 JWT (不填无法获取数据)                                                                  |
 | `TRAKT_API_CLIENT_ID`      | 必填 |                                             Trakt API Client ID（[创建应用](https://trakt.tv/oauth/applications)）；不填无法获取数据                                             |
 | `TRAKT_ACCESS_TOKEN`       | 否  |                                                                       Trakt 访问令牌（可选，用于私有数据）                                                                       |
-| `QQ_COOKIE`                | 否  |                                                                          QQ 音乐登录 Cookie                                                                           |
+| `BANGUMI_ACCESS_TOKEN`     | 否  |                                                                     Bangumi Access Token（可选，提高 API 额度）                                                                     |
+| `CORS_ORIGINS`             | 否  |                                                       跨源 CORS 白名单（逗号 / 分号 / 空白分隔）；默认仅允许同源                                                       |
 | `CACHE_TTL_SECONDS`        | 否  |                                                                    缓存 TTL，默认 `600`（进程内与持久层共用）                                                                     |
 | `RATING_REFRESH_SECONDS`   | 否  |                                                     命中缓存后回源比对评分的间隔，默认 `1296000`（15 天）；`0` 关闭；正数限制在 30 秒–30 天                                                      |
 | `ENABLED_CACHE`            | 否  |                                                                  `false` 关闭持久化缓存层；进程内缓存不受影响，默认开启                                                                  |
@@ -136,6 +138,10 @@ npm run build
 | `BLOB_ACCESS`              | 否  |                                                        Vercel Blob 访问级别，默认 `private`；私有 Store 必须用 private                                                         |
 | `CACHE_DIR`                | 否  |                                                                 Node / Bun 本地缓存目录，默认 `data/cache`                                                                 |
 | `RATE_LIMIT_MAX`           | 否  |                                                                   每分钟每 IP 请求上限，默认 `60`；`0` 关闭限流                                                                   |
+| `TRUST_PROXY`              | 否  |                                                   是否信任反向代理的 `X-Forwarded-For` / `X-Real-IP`；默认关闭，Vercel 自动开启                                                    |
+| `REQUEST_TIMEOUT_MS`       | 否  |                                                                      上游请求超时，默认 `30000`                                                                      |
+| `RUNTIME`                  | 否  |                                                                  强制指定运行时：`node` / `bun` / `edge`；默认自动探测                                                                  |
+| `PLAYWRIGHT_EXECUTABLE_PATH` | 否 |                                                             Playwright Chromium 可执行文件路径（Node 自定义环境）                                                              |
 | `PORT` / `SERVER_PORT`     | 否  |                                                                          Node / Bun 监听端口                                                                          |
 
 完整示例见 `.env.example`。
@@ -198,7 +204,7 @@ npm run build
     "requestId": "…",
     "timestamp": "2026-01-01T00:00:00.000Z",
     "durationMs": 812,
-    "version": "3.0.0",
+    "version": "2.0.1",
     "cached": false,
     "source": "api"
   }
@@ -293,7 +299,7 @@ GET /api/v1/imdb/search?q=shawshank&limit=10
 | `GET /api/v1/imdb/search?q=`              | IMDb 搜索                         |
 | `GET /api/v1/douban/cookie-status`        | 豆瓣 Cookie 登录态（`refresh=1` 强制刷新） |
 | `GET /api/config`                         | 前端能力探测（不返回机密）                   |
-| `GET /api/v1/egress`                      | 出口 IP 与 IMDb 可达性自检              |
+| `GET /api/v1/egress`                      | 出口 IP 与 IMDb 通道可达性自检            |
 | `GET /health` 或 `/api/health`             | 健康检查                            |
 | `GET /docs`                               | 内置 API 文档页                      |
 | `GET /openapi.json` 或 `/api/openapi.json` | OpenAPI 3.1 描述                  |

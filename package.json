@@ -1,6 +1,6 @@
 {
   "name": "pt-gen-refactor",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "type": "module",
   "description": "PT-Gen rewritten on Hono + TypeScript. Douban, IMDb, Bangumi, TMDB, Trakt, Steam, Melon, QQ Music and Hongguo metadata with a multi-language UI. Deployable to Cloudflare Workers / Vercel / Node.js / Bun / EdgeOne Makers.",
@@ -12,7 +12,7 @@
     "dev:workers:test": "wrangler dev --config wrangler.test.toml --port 8787",
     "sync-version": "node scripts/sync-version.mjs",
     "dev:frontend": "npm run sync-version && npm --prefix frontend run dev",
-    "install:frontend": "npm --prefix frontend install --include=dev",
+    "install:frontend": "npm --prefix frontend ci --include=dev",
     "build": "tsup",
     "build:frontend": "npm run sync-version && node scripts/ensure-frontend-deps.mjs && npm --prefix frontend run build",
     "build:all": "npm run build:frontend && npm run build",
@@ -20,6 +20,7 @@
     "start:bun": "bun run index.ts",
     "install:prod": "bun install --production",
     "typecheck": "tsc --noEmit",
+    "test": "node scripts/run-tests.mjs",
     "deploy:workers": "npm run build:frontend && wrangler deploy",
     "deploy:workers:test": "npm run build:frontend && wrangler deploy --config wrangler.test.toml",
     "deploy:vercel": "npx vercel deploy --prod",
@@ -28,20 +29,22 @@
   "dependencies": {
     "@edgeone/pages-blob": "^0.0.19",
     "@hono/node-server": "^2.1.8",
+    "@sparticuz/chromium": "^158.0.1",
     "domhandler": "^6.0.1",
     "domutils": "^4.0.2",
-    "hono": "^4.6.14",
-    "htmlparser2": "^12.0.0"
+    "hono": "^4.13.27",
+    "htmlparser2": "^12.0.0",
+    "playwright-core": "^1.66.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
-    "tsup": "^8.3.5",
+    "tsup": "^9.0.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
-    "wrangler": "^4.161.0"
+    "wrangler": "^4.176.0"
   },
   "engines": {
-    "node": "26.x"
+    "node": ">=22"
   },
   "trustedDependencies": [
     "esbuild",

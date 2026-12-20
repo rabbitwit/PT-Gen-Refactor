@@ -701,13 +701,14 @@ export const generateImdbFormat = (raw) => {
         );
     };
 
-    lines.push(`[img]${data.image ?? data.poster}[/img]\n`);
-    field("Title", data.original_title || data.name);
+    const image = data.image || data.poster;
+    if (image) lines.push(`[img]${image}[/img]\n`);
+    field("Title", data.original_title || data.title || data.name);
     if (data.type && typeof data.type === "string") {
         field("Type", data.type.charAt(0).toUpperCase() + data.type.slice(1));
     }
 
-    field("Year", data.year);
+    if (Number(data.year) > 0) field("Year", data.year);
     if (Array.isArray(data.origin_country) && data.origin_country.length) {
         field("Country", data.origin_country.join(" / "));
     }
@@ -731,57 +732,82 @@ export const generateImdbFormat = (raw) => {
         }
     }
 
-    if (data.type === "tv" && data.runtime) {
+    const mediaType = typeof data.type === "string" ? data.type.trim().toLowerCase() : "";
+    const isTv = mediaType.startsWith("tv") || mediaType === "show" || mediaType === "series";
+    if (isTv && data.runtime) {
         field("Duration", data.runtime);
     } else if (data.runtime) {
         field("Runtime", data.runtime);
     }
 
-    const imdbRating = formatTenScore(
-        data.rating ?? data.imdb_rating,
-        data.vote_count ?? data.imdb_votes,
-    );
-    field("Rating", imdbRating);
+    const rawRating = data.rating || data.imdb_rating;
+    const rawVotes = data.vote_count || data.imdb_votes;
+    if (
+        rawRating != null &&
+        String(rawRating).trim() !== "" &&
+        (Number.isNaN(Number(rawRating)) || Number(rawRating) > 0)
+    ) {
+        field("Rating", formatTenScore(rawRating, rawVotes));
+    }
     field("Link", data.link || data.imdb_link);
-    if (data.release_date) {
-        const formattedDate = `${data.release_date.year}-${String(
-            data.release_date.month
-        ).padStart(2, "0")}-${String(data.release_date.day).padStart(2, "0")}`;
+    const releaseDate = data.release_date;
+    const releaseYear = Number(releaseDate?.year);
+    if (releaseDate && Number.isFinite(releaseYear) && releaseYear > 0) {
+        const month = Number(releaseDate.month);
+        const day = Number(releaseDate.day);
+        let formattedDate = String(releaseYear);
+        if (Number.isFinite(month) && month > 0) {
+            formattedDate += `-${String(month).padStart(2, "0")}`;
+            if (Number.isFinite(day) && day > 0) {
+                formattedDate += `-${String(day).padStart(2, "0")}`;
+            }
+        }
         releaseInfo.push({
             date: formattedDate,
-            country: normalizeCountry(data.release_date.country),
+            country: normalizeCountry(releaseDate.country),
         });
     }
 
     if (data.release && data.release.length) {
+        const months = {
+            january: "01",
+            jan: "01",
+            february: "02",
+            feb: "02",
+            march: "03",
+            mar: "03",
+            april: "04",
+            apr: "04",
+            may: "05",
+            june: "06",
+            jun: "06",
+            july: "07",
+            jul: "07",
+            august: "08",
+            aug: "08",
+            september: "09",
+            sep: "09",
+            october: "10",
+            oct: "10",
+            november: "11",
+            nov: "11",
+            december: "12",
+            dec: "12",
+        };
         data.release.forEach((item) => {
-            if (item.date) {
-                let formattedDate = item.date;
-                const dateMatch = item.date.match(/([A-Za-z]+)\s+(\d+),\s+(\d{4})/);
-                if (dateMatch) {
-                    const [, monthStr, day, year] = dateMatch;
-                    const months = {
-                        January: "01",
-                        February: "02",
-                        March: "03",
-                        April: "04",
-                        May: "05",
-                        June: "06",
-                        July: "07",
-                        August: "08",
-                        September: "09",
-                        October: "10",
-                        November: "11",
-                        December: "12",
-                    };
-                    const month = months[monthStr] || "01";
-                    formattedDate = `${year}-${month}-${day.padStart(2, "0")}`;
-                }
-                releaseInfo.push({
-                    date: formattedDate,
-                    country: normalizeCountry(item.country),
-                });
+            const rawDate = typeof item?.date === "string" ? item.date.trim() : "";
+            if (!rawDate) return;
+            let formattedDate = rawDate;
+            const dateMatch = rawDate.match(/([A-Za-z]+)\s+(\d+),\s+(\d{4})/);
+            if (dateMatch) {
+                const [, monthStr, day, year] = dateMatch;
+                const month = months[monthStr.toLowerCase()];
+                if (month) formattedDate = `${year}-${month}-${day.padStart(2, "0")}`;
             }
+            releaseInfo.push({
+                date: formattedDate,
+                country: normalizeCountry(item.country),
+            });
         });
     }
 
@@ -803,10 +829,13 @@ export const generateImdbFormat = (raw) => {
         const akaEntries = data.aka
             .map((item) => {
                 if (typeof item === "string") {
-                    return {title: item, country: ""};
+                    return {title: item.trim(), country: ""};
+                }
+                if (!item || typeof item !== "object") {
+                    return {title: "", country: ""};
                 }
                 return {
-                    title: item.title || "",
+                    title: String(item.title || "").trim(),
                     country: normalizeCountry(item.country),
                 };
             })
@@ -824,36 +853,43 @@ export const generateImdbFormat = (raw) => {
     }
 
     if (data.keywords && data.keywords.length) {
-        const keywords = Array.isArray(data.keywords) ? data.keywords : [data.keywords];
-        wrappedField("Keywords", keywords.slice(0, 5).join(" | ").trim());
+        const keywords = (Array.isArray(data.keywords) ? data.keywords : [data.keywords])
+            .map((keyword) => String(keyword ?? "").trim())
+            .filter(Boolean);
+        if (keywords.length) {
+            wrappedField("Keywords", keywords.slice(0, 5).join(" | "));
+        }
     }
 
+    const personNames = (value) => {
+        const list = Array.isArray(value) ? value : [value];
+        return list
+            .map((item) => {
+                if (typeof item === "string") return item.trim();
+                if (!item || typeof item !== "object") return "";
+                return String(item.name ?? item.person?.name ?? "").trim();
+            })
+            .filter(Boolean);
+    };
+
     if (data.directors && data.directors.length) {
-        const directors = Array.isArray(data.directors)
-            ? data.directors
-            : [data.directors];
-        wrappedField(
-            "Director",
-            directors.map((i) => i.name || i).join(" / ").trim(),
-        );
+        const directors = personNames(data.directors);
+        if (directors.length) wrappedField("Director", directors.join(" / "));
     }
 
     if (data.writers && data.writers.length) {
-        const writers = Array.isArray(data.writers) ? data.writers : [data.writers];
-        wrappedField(
-            "Writer",
-            writers.map((i) => i.name || i).join(" / ").trim(),
-        );
+        const writers = personNames(data.writers);
+        if (writers.length) wrappedField("Writer", writers.join(" / "));
     }
     if (data.cast && data.cast.length) {
-        wrappedField(
-            "Cast",
-            data.cast.map(formatEnglishActor).filter(Boolean).join(" / ").trim(),
-        );
+        const cast = (Array.isArray(data.cast) ? data.cast : [data.cast])
+            .map(formatEnglishActor)
+            .filter(Boolean);
+        if (cast.length) wrappedField("Cast", cast.join(" / "));
     }
 
     const plot = data.plot || data.description || data.introduction;
-    if (plot) {
+    if (plot && String(plot).trim()) {
         const descLabel = plainFieldLabel("Plot").trimEnd();
         lines.push(
             "",

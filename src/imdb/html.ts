@@ -1,6 +1,7 @@
 import type {AppConfig, PersonEntry, TitleData} from '../types'
 import type {HttpClient} from '../lib/http'
 import {ApiError} from '../lib/errors'
+import {redactUrl} from '../lib/redact'
 import {getWafCookie, hasNextData, invalidateWafCookie, isChallengeResponse, rememberCookiesFromResponse,} from './waf'
 
 const USER_AGENT =
@@ -68,11 +69,11 @@ export async function fetchImdbHtml(
         }
 
         if (response.status === 404) {
-            throw ApiError.notFound(`IMDb 页面不存在: ${url}`)
+            throw ApiError.notFound(`IMDb 页面不存在: ${redactUrl(url)}`)
         }
 
         if (!response.ok) {
-            throw ApiError.upstreamError(`IMDb 返回 HTTP ${response.status}`, {url, status: response.status})
+            throw ApiError.upstreamError(`IMDb 返回 HTTP ${response.status}`, {url: redactUrl(url), status: response.status})
         }
 
         // 非挑战响应即最终结果，不再重试

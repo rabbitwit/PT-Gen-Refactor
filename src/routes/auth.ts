@@ -4,6 +4,8 @@ import type {AppEnv} from '../types'
 import {ApiError} from '../lib/errors'
 import {sendSuccess} from '../lib/response'
 import {RateLimiter} from '../lib/rate-limit'
+import {getClientIp} from '../lib/client-ip'
+import {createChallengeConsumer} from '../lib/challenge-replay'
 import {
     SESSION_COOKIE,
     createChallenge,
@@ -22,17 +24,8 @@ const auth = new Hono<AppEnv>()
 const challengeLimiter = new RateLimiter(30, 60_000)
 const exchangeLimiter = new RateLimiter(20, 60_000)
 
-function clientIp(c: Context<AppEnv>): string {
-    return (
-        c.req.header('cf-connecting-ip') ??
-        c.req.header('x-real-ip') ??
-        c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ??
-        'unknown'
-    )
-}
-
 function enforceRateLimit(c: Context<AppEnv>, limiter: RateLimiter, label: string) {
-    const result = limiter.check(clientIp(c))
+    const result = limiter.check(getClientIp(c))
     c.set('rateLimit', result)
     if (result.allowed) return result
 
@@ -62,7 +55,7 @@ function sendWithCookie(c: Context<AppEnv>, data: unknown, cookie: string, messa
         {
             cache: 'bypass',
             rateLimit: c.get('rateLimit'),
-            origin: c.req.header('origin') ?? null,
+            origin: c.get('corsOrigin') ?? null,
             varyAuthorization: true,
             message,
         },
@@ -81,8 +74,8 @@ function noStore(response: Response): Response {
 /**
  * GET /api/auth/challenge — 获取一次 PoW 挑战。
  *
- * 挑战本身由服务端 HMAC 签名，无状态；客户端解出 solution 后调用
- * POST /api/auth/session 换取 HttpOnly 会话 Cookie。
+ * 挑战本身由服务端 HMAC 签名，成功验证后会消费 nonce，同一挑战不能重复
+ * 换取会话；客户端解出 solution 后调用 POST /api/auth/session 换取 HttpOnly 会话 Cookie。
  */
 auth.get('/challenge', async (c) => {
     const config = c.get('config')
@@ -101,7 +94,7 @@ auth.get('/challenge', async (c) => {
         {
             cache: 'bypass',
             rateLimit: c.get('rateLimit'),
-            origin: c.req.header('origin') ?? null,
+            origin: c.get('corsOrigin') ?? null,
             varyAuthorization: true,
             message: 'OK',
         },
@@ -131,7 +124,9 @@ auth.post('/session', async (c) => {
         throw ApiError.badRequest('缺少 challenge 或 solution')
     }
 
-    const valid = await verifyChallenge(secret, body.challenge, body.solution)
+    const valid = await verifyChallenge(secret, body.challenge, body.solution, {
+        consume: createChallengeConsumer(c.env),
+    })
     if (!valid) {
         throw ApiError.unauthorized('验证失败或挑战已过期，请重新获取挑战')
     }
@@ -163,7 +158,7 @@ auth.get('/session', async (c) => {
             sendSuccess(
                 {authenticated: false, sessionAuth: false},
                 {requestId: c.get('requestId'), startedAt: c.get('startedAt'), cached: false},
-                {cache: 'bypass', origin: c.req.header('origin') ?? null, varyAuthorization: true},
+                {cache: 'bypass', origin: c.get('corsOrigin') ?? null, varyAuthorization: true},
             ),
         )
     }
@@ -177,7 +172,7 @@ auth.get('/session', async (c) => {
                 ? {authenticated: true, sessionAuth: true, expiresAt: payload.exp}
                 : {authenticated: false, sessionAuth: true},
             {requestId: c.get('requestId'), startedAt: c.get('startedAt'), cached: false},
-            {cache: 'bypass', origin: c.req.header('origin') ?? null, varyAuthorization: true},
+            {cache: 'bypass', origin: c.get('corsOrigin') ?? null, varyAuthorization: true},
         ),
     )
 })

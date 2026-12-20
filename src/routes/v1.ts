@@ -52,7 +52,7 @@ v1.get('/providers', (c) => {
         {
             cache: 'bypass',
             rateLimit: c.get('rateLimit'),
-            origin: c.req.header('origin') ?? null,
+            origin: c.get('corsOrigin') ?? null,
             varyAuthorization: Boolean(config.apiToken || config.authSecret),
         },
     )

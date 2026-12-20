@@ -16,7 +16,7 @@ export function sendMethodNotAllowed(c: Context<AppEnv>, allow = ALLOWED_METHODS
     const response = sendError(
         new ApiError('METHOD_NOT_ALLOWED', `不支持 ${c.req.method} 方法，该资源只支持 ${allow}`),
         {requestId: c.get('requestId') ?? 'unknown', startedAt: c.get('startedAt') ?? Date.now()},
-        {origin: c.req.header('origin') ?? null},
+        {origin: c.get('corsOrigin') ?? null},
     )
     response.headers.set('Allow', allow)
     return response

@@ -32,7 +32,7 @@ async function handleSearch(
     const config = c.get('config')
     const requestId = c.get('requestId')
     const startedAt = c.get('startedAt')
-    const origin = c.req.header('origin') ?? null
+    const origin = c.get('corsOrigin') ?? null
     const query = c.req.query('q')?.trim()
     if (!query) throw new ApiError('BAD_REQUEST', '缺少查询参数 q')
     const rawLimit = Number.parseInt(c.req.query('limit') ?? '10', 10)

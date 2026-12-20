@@ -60,8 +60,9 @@ function detailErrors(): Dict {
         404: errorResponse('数据源不支持，或上游没有该条目'),
         405: errorResponse('该路径不支持当前 HTTP 方法'),
         429: errorResponse('触发限流'),
+        501: errorResponse('缺少必需的配置'),
         502: errorResponse('上游异常或拒绝了当前出口'),
-        503: errorResponse('上游持续挑战，或缺少必需的配置'),
+        503: errorResponse('上游持续挑战'),
         504: errorResponse('上游超时'),
     }
 }
@@ -115,6 +116,7 @@ function searchResponses(): Dict {
         400: errorResponse('缺少 q 或参数非法'),
         401: errorResponse('缺少或无效的凭据'),
         429: errorResponse('触发限流'),
+        501: errorResponse('缺少必需的配置'),
         502: errorResponse('上游异常'),
         504: errorResponse('上游超时'),
     }
@@ -277,7 +279,7 @@ const EXTRA_V1_PATHS: Dict = {
     }),
     '/api/v1/steam/search': searchPath('searchSteam', '搜索 Steam', '按应用名搜索。'),
     '/api/v1/tmdb/search': searchPath('searchTmdb', '搜索 TMDb', '需要 `TMDB_API_KEY`，缺省时返回 501。'),
-    '/api/v1/trakt/search': searchPath('searchTrakt', '搜索 Trakt', '需要 `TRAKT_CLIENT_ID`，缺省时返回 501。'),
+    '/api/v1/trakt/search': searchPath('searchTrakt', '搜索 Trakt', '需要 `TRAKT_API_CLIENT_ID`，缺省时返回 501。'),
 }
 
 /** 兼容路径：全部标记 deprecated，文档只推荐 v1 */
@@ -424,67 +426,7 @@ export function buildOpenApiDocument(): Dict {
                             schema: {type: 'integer', minimum: 1, maximum: 25, default: 10},
                         },
                     ],
-                    responses: {
-                        200: ok({$ref: '#/components/schemas/SearchResult'}),
-                        400: errorResponse('缺少 q 或参数非法'),
-                        401: errorResponse('缺少或无效的凭据'),
-                        429: errorResponse('触发限流'),
-                        502: errorResponse('上游异常'),
-                        504: errorResponse('上游超时'),
-                    },
-                },
-            },
-            '/api/v1/imdb/search': {
-                get: {
-                    tags: ['search'],
-                    operationId: 'searchImdb',
-                    summary: '搜索 IMDb',
-                    description: '支持类型过滤与年份范围，对应 IMDb mainSearch 的原生参数。',
-                    parameters: [
-                        {name: 'q', in: 'query', required: true, schema: {type: 'string', maxLength: 200}},
-                        {
-                            name: 'limit',
-                            in: 'query',
-                            required: false,
-                            schema: {type: 'integer', minimum: 1, maximum: 25, default: 10},
-                        },
-                        {
-                            name: 'type',
-                            in: 'query',
-                            required: false,
-                            schema: {type: 'string'},
-                            description: 'MOVIE / TV / TV_EPISODE / VIDEO_GAME 等，可逗号分隔',
-                        },
-                        {name: 'year_from', in: 'query', required: false, schema: {type: 'integer'}},
-                        {name: 'year_to', in: 'query', required: false, schema: {type: 'integer'}},
-                        {name: 'exact', in: 'query', required: false, schema: {type: 'boolean'}},
-                    ],
-                    responses: {
-                        200: ok({$ref: '#/components/schemas/SearchResult'}),
-                        400: errorResponse('参数非法'),
-                        502: errorResponse('上游异常'),
-                    },
-                },
-            },
-            '/api/v1/douban/search': {
-                get: {
-                    tags: ['search'],
-                    operationId: 'searchDouban',
-                    summary: '搜索豆瓣',
-                    parameters: [
-                        {name: 'q', in: 'query', required: true, schema: {type: 'string', maxLength: 200}},
-                        {
-                            name: 'limit',
-                            in: 'query',
-                            required: false,
-                            schema: {type: 'integer', minimum: 1, maximum: 25, default: 10},
-                        },
-                    ],
-                    responses: {
-                        200: ok({$ref: '#/components/schemas/SearchResult'}),
-                        400: errorResponse('缺少 q 或参数非法'),
-                        502: errorResponse('上游风控或异常'),
-                    },
+                    responses: searchResponses(),
                 },
             },
             '/api/v1/douban/cookie-status': {
@@ -534,7 +476,7 @@ export function buildOpenApiDocument(): Dict {
                     tags: ['meta'],
                     operationId: 'egress',
                     summary: '出口自检',
-                    description: '返回实际出口 IP 与 IMDb GraphQL 可达性。',
+                    description: '返回实际出口 IP 与 IMDb 通道可达性（外部后端或 GraphQL）。',
                     responses: {200: ok({type: 'object', additionalProperties: true})},
                 },
             },
@@ -553,7 +495,8 @@ export function buildOpenApiDocument(): Dict {
                                 difficulty: {type: 'integer'},
                             },
                         }),
-                        503: errorResponse('未配置 AUTH_SECRET'),
+                        429: {description: '触发限流', headers: RATE_LIMITED_HEADERS},
+                        501: errorResponse('未配置 AUTH_SECRET'),
                     },
                 },
             },
@@ -587,8 +530,10 @@ export function buildOpenApiDocument(): Dict {
                     },
                     responses: {
                         200: ok({type: ['object', 'null'], additionalProperties: true}),
-                        400: errorResponse('挑战无效或解不正确'),
+                        400: errorResponse('请求体不是 JSON，或缺少 challenge / solution'),
+                        401: errorResponse('验证失败或挑战已过期'),
                         429: errorResponse('触发限流'),
+                        501: errorResponse('未配置 AUTH_SECRET'),
                     },
                 },
                 delete: {

@@ -1,15 +1,23 @@
 import type {AppConfig, ProviderBaseData} from '../types'
 import type {HttpClient} from '../lib/http'
 import {ApiError} from '../lib/errors'
-import {extractJsAssignmentJson, providerData, requestText, text} from './shared'
+import {redactUrl} from '../lib/redact'
+import {DEFAULT_UA, extractJsAssignmentJson, providerData, text} from './shared'
 
 const BASE_URL = 'https://hongguoduanju.com'
 
 /** 允许回源的域名；用户传入的链接只能落在这些域名下 */
 const ALLOWED_HOSTS = ['hongguoduanju.com', 'novelquickapp.com']
 const SHARE_PATH = /\/s\/([^/]+)\/?$/
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+const MAX_REDIRECTS = 5
 
 type Json = Record<string, any>
+
+function isAllowedHongguoHost(url: URL): boolean {
+    const host = url.hostname.toLowerCase()
+    return ALLOWED_HOSTS.some((item) => host === item || host.endsWith(`.${item}`))
+}
 
 /**
  * 把用户输入归一化成实际抓取的地址与缓存用的 sid。
@@ -33,10 +41,8 @@ export function resolveHongguoTarget(raw: string): { url: string; sid: string } 
         throw ApiError.badRequest(`无效的红果链接: ${value}`)
     }
 
-    const host = parsed.hostname.toLowerCase()
-    const allowed = ALLOWED_HOSTS.some((item) => host === item || host.endsWith(`.${item}`))
-    if (!allowed) {
-        throw ApiError.badRequest(`红果链接域名不受支持: ${host}`, {hosts: ALLOWED_HOSTS})
+    if (!isAllowedHongguoHost(parsed)) {
+        throw ApiError.badRequest(`红果链接域名不受支持: ${parsed.hostname}`, {hosts: ALLOWED_HOSTS})
     }
 
     const seriesId = parsed.searchParams.get('series_id')?.trim()
@@ -53,6 +59,63 @@ export function resolveHongguoTarget(raw: string): { url: string; sid: string } 
     return {url: parsed.toString(), sid: value}
 }
 
+async function fetchHongguoHtml(client: HttpClient, config: AppConfig, url: string): Promise<string> {
+    let current = new URL(url)
+
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        const response = await client.request(current.toString(), {
+            timeoutMs: config.requestTimeoutMs,
+            headers: {accept: 'text/html,application/xhtml+xml', 'user-agent': DEFAULT_UA},
+            redirect: 'manual',
+        })
+
+        if (REDIRECT_STATUSES.has(response.status)) {
+            const location = response.headers.get('location')
+            if (!location) {
+                throw ApiError.upstreamError('红果页面返回重定向但缺少 Location', {
+                    url: redactUrl(current.toString()),
+                    status: response.status,
+                })
+            }
+
+            let next: URL
+            try {
+                next = new URL(location, current)
+            } catch {
+                throw ApiError.upstreamError('红果页面重定向地址无效', {
+                    url: redactUrl(current.toString()),
+                })
+            }
+
+            if (
+                (next.protocol !== 'http:' && next.protocol !== 'https:') ||
+                !isAllowedHongguoHost(next)
+            ) {
+                throw ApiError.badRequest(`红果重定向域名不受支持: ${next.hostname}`, {hosts: ALLOWED_HOSTS})
+            }
+            if (hop === MAX_REDIRECTS) {
+                throw ApiError.upstreamError('红果页面重定向次数过多', {url: redactUrl(current.toString())})
+            }
+
+            current = next
+            continue
+        }
+
+        if (response.status === 404) {
+            throw ApiError.notFound(`红果页面不存在: ${redactUrl(current.toString())}`)
+        }
+        if (!response.ok) {
+            throw ApiError.upstreamError(`红果页面返回 HTTP ${response.status}`, {
+                url: redactUrl(current.toString()),
+                status: response.status,
+            })
+        }
+        return response.text()
+    }
+
+    throw ApiError.upstreamError('红果页面重定向次数过多', {url: redactUrl(current.toString())})
+}
+
 export async function fetchHongguo(
     client: HttpClient,
     config: AppConfig,
@@ -63,10 +126,7 @@ export async function fetchHongguo(
 
     const target = resolveHongguoTarget(raw)
 
-    const html = await requestText(client, target.url, {
-        config,
-        headers: {accept: 'text/html,application/xhtml+xml'},
-    })
+    const html = await fetchHongguoHtml(client, config, target.url)
     const routerData =
         extractJsAssignmentJson(html, 'window._ROUTER_DATA') ||
         extractJsAssignmentJson(html, '_ROUTER_DATA')

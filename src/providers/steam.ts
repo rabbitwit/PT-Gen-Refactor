@@ -79,6 +79,11 @@ export async function fetchSteam(
     return providerData('steam', sid, data)
 }
 
+function releaseYear(value: unknown): string {
+    const match = text(value).match(/\b(19\d{2}|20\d{2})\b/)
+    return match ? match[0] : ''
+}
+
 export async function searchSteam(
     client: HttpClient,
     config: AppConfig,
@@ -94,7 +99,7 @@ export async function searchSteam(
         sid: String(item.id),
         title: text(item.name),
         subtitle: text(item.type),
-        year: text(item.releasedate).slice(-4).trim(),
+        year: releaseYear(item.releasedate),
         rating: '',
         poster: item.tiny_image || item.image || '',
         url: `https://store.steampowered.com/app/${item.id}/`,

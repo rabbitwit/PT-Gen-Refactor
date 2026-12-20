@@ -20,13 +20,9 @@ export interface CookieState {
 let cookieState: CookieState | null = null
 /** 进行中的取 token 任务：并发请求共享同一次挑战，避免同时开多个浏览器 */
 let pendingToken: Promise<CookieState | null> | null = null
-/**
- * 浏览器不可用的判定缓存。
- *
- * 缺少 Chromium 二进制时每次请求都重新启动会白等十几秒，
- * 这里记住失败结果，后续直接跳过浏览器路径。
- */
-let browserUnavailable = false
+/** 浏览器不可用时的冷却时间：避免每次请求都白等启动，同时允许后续恢复 */
+const BROWSER_RETRY_COOLDOWN_MS = 5 * 60_000
+let browserUnavailableUntil = 0
 
 /** 判断响应是否为 AWS WAF 挑战 / Detect whether a response is a WAF challenge. */
 export function isChallengeResponse(status: number, body?: string): boolean {
@@ -46,6 +42,7 @@ export function hasNextData(html: string | undefined): boolean {
 export function resetChallengeState(): void {
     cookieState = null
     pendingToken = null
+    browserUnavailableUntil = 0
 }
 
 /** 从 Set-Cookie 响应头中提取可复用的 cookie 头 / Extract cookies from Set-Cookie headers. */
@@ -168,7 +165,7 @@ type PlaywrightLike = {
  * 只能依赖 `IMDB_COOKIE` / `IMDB_WAF_TOKEN` 或外部 IMDb 后端。
  */
 async function acquireTokenWithBrowser(config: AppConfig): Promise<string | null> {
-    if (!config.canUseBrowser || browserUnavailable) return null
+    if (!config.canUseBrowser || Date.now() < browserUnavailableUntil) return null
 
     let browser: BrowserLike | null = null
     let child: { kill: () => void } | null = null
@@ -271,10 +268,13 @@ async function acquireTokenWithBrowser(config: AppConfig): Promise<string | null
         const message = error instanceof Error ? error.message : String(error)
         console.error('[waf] 浏览器获取 token 失败:', message)
 
-        // 二进制缺失 / 平台不支持属于永久性失败，记下来避免每次请求都重试
-        if (/Executable doesn't exist|Cannot find module|not supported|ENOENT/i.test(message)) {
-            browserUnavailable = true
-            console.error('[waf] 判定浏览器不可用，后续请求将跳过 HTML 通道（请运行 npx playwright install）')
+        // 依赖/二进制缺失时短暂冷却，避免每次请求都白等启动；冷却结束后允许重试恢复
+        if (/Executable doesn't exist|Cannot find (module|package)|ERR_MODULE_NOT_FOUND|not supported|ENOENT/i.test(message)) {
+            browserUnavailableUntil = Date.now() + BROWSER_RETRY_COOLDOWN_MS
+            console.error(
+                `[waf] 浏览器暂不可用，${Math.round(BROWSER_RETRY_COOLDOWN_MS / 1000)} 秒内跳过浏览器路径` +
+                '（请运行 npx playwright install 或安装可选依赖）',
+            )
         }
         return null
     } finally {
@@ -335,8 +335,8 @@ export async function getWafCookie(
         // 手填 cookie 优先级最高：一次性配置，无需启动浏览器
         const fromEnv = cookieStateFromEnv(config)
 
-        // 已验证浏览器不可用时，直接使用手填 cookie，避免无效等待
-        if (browserUnavailable) return fromEnv
+        // 已验证浏览器暂不可用时，直接使用手填 cookie，避免无效等待
+        if (Date.now() < browserUnavailableUntil) return fromEnv
 
         const token = await acquireTokenWithBrowser(config)
         const fromBrowser: CookieState | null = token

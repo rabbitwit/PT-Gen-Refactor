@@ -1,5 +1,6 @@
 import type {HttpClient} from './http'
 import {ApiError} from './errors'
+import {redactText, redactUrl} from './redact'
 
 /**
  * 按顺序尝试多个后端端点。拿不到数据就换下一个；
@@ -24,7 +25,9 @@ export async function tryBackendEndpoints<T>(
             const next = endpoints[index + 1]
             if (next) {
                 const message = error instanceof Error ? error.message : String(error)
-                console.warn(`[${label}] ${base} 失败（${message}），改用下一个端点`)
+                console.warn(
+                    `[${label}] ${redactUrl(base)} 失败（${redactText(message)}），改用下一个端点`,
+                )
             }
         }
     }
@@ -56,13 +59,15 @@ export function v1BackendUrl(
     try {
         url = new URL(base)
     } catch {
-        throw ApiError.upstreamError(`${label} 不是合法的 URL`, {url: base})
+        throw ApiError.upstreamError(`${label} 不是合法的 URL`, {url: redactUrl(base)})
     }
 
     let path = url.pathname.replace(/\/+$/, '')
     if (path === '' || path === '/') path = '/api/v1'
     if (!V1_PATH.test(path)) {
-        throw ApiError.upstreamError(`${label} 必须指向 /api/v1 或 /api/v1/${resource}`, {url: base})
+        throw ApiError.upstreamError(`${label} 必须指向 /api/v1 或 /api/v1/${resource}`, {
+            url: redactUrl(base),
+        })
     }
     if (V1_ROOT_PATH.test(path)) path = `${path}/${resource}`
 
@@ -151,7 +156,7 @@ export async function fetchJsonBackend(
     if (record.code !== 20000) {
         const message =
             typeof record.message === 'string' && record.message
-                ? record.message
+                ? redactText(record.message)
                 : `${options.upstream} 返回业务错误 ${record.code}`
         throw ApiError.upstreamError(message, {
             upstream: options.upstream,

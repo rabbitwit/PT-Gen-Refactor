@@ -1,3 +1,5 @@
+import {redactText} from './redact'
+
 /** 稳定的机器可读错误符号 / Stable machine-readable error symbols. */
 export const ErrorCode = {
     OK: 'OK',
@@ -162,8 +164,8 @@ export function isApiError(error: unknown): error is ApiError {
 export function toApiError(error: unknown): ApiError {
     if (isApiError(error)) return error
     if (error instanceof Error) {
-        if (error.name === 'TimeoutError') return ApiError.upstreamTimeout(error.message)
-        return ApiError.internal(error.message, error)
+        if (error.name === 'TimeoutError') return ApiError.upstreamTimeout(redactText(error.message))
+        return ApiError.internal('服务内部错误', error)
     }
-    return ApiError.internal(typeof error === 'string' ? error : '未知错误', error)
+    return ApiError.internal('未知错误', error)
 }

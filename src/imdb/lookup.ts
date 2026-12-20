@@ -1,7 +1,7 @@
 import type {AppConfig, DoubanData} from '../types'
 import type {HttpClient} from '../lib/http'
 import {fetchRatingViaBackend} from './backend'
-import {canUseImdb, hasImdbBackend} from '../config'
+import {hasImdbBackend} from '../config'
 import {emptyUserRating, formatUserRating} from '../lib/rating-format'
 
 export function imdbTitleLink(imdbId: string): string {
@@ -146,7 +146,7 @@ export async function resolveImdbRating(
     imdbId: string,
     logLabel: string,
 ) {
-    if (!imdbId || !canUseImdb(config)) return formatImdbRating(null)
+    if (!imdbId) return formatImdbRating(null)
     const rating = await fetchImdbRating(client, config, imdbId).catch((error) => {
         console.warn(`[${logLabel}] IMDb 评分获取失败:`, error instanceof Error ? error.message : error)
         return null
@@ -169,7 +169,6 @@ export async function enrichDoubanImdb(
     if (!data.imdb_id) return
 
     data.imdb_link = imdbTitleLink(data.imdb_id)
-    if (!canUseImdb(config)) return
 
     const formatted = await resolveImdbRating(client, config, data.imdb_id, 'douban')
     data.imdb_rating_average = formatted.average

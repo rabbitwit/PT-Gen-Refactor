@@ -1,5 +1,5 @@
 import type {AppConfig, Bindings} from '../types'
-import {canUseImdb, hasImdbBackend} from '../config'
+import {hasImdbBackend} from '../config'
 import {VERSION} from '../version'
 import {createCacheStore, describeCacheStore} from '../lib/persistent-cache'
 import {RESOURCE_SITES} from '../lib/sites'
@@ -26,9 +26,6 @@ interface DocCopy {
     openapiNote: string
     fullDefault: string
     runtime: string
-    /** IMDb 在当前部署上是否可用（Workers 不可用） */
-    imdbUnavailable: string
-    imdbUnavailableNote: string
     doubanNote: string
     /** 持久化缓存层说明；参数是当前实际绑定的层（可能为空） */
     cacheNote: (layers: string[]) => string
@@ -64,13 +61,6 @@ const COPY: Record<'zh' | 'en', DocCopy> = {
             '可直接导入 Postman、生成 SDK 或做契约测试。',
         fullDefault: '默认全量，<code>full=false</code> 精简',
         runtime: '当前运行时',
-        imdbUnavailable:
-            '当前部署的 IMDb 通道不可用',
-        imdbUnavailableNote:
-            'IMDb 域名默认走 <code>connect()</code>（<code>cloudflare:sockets</code>）裸 TCP，因为 Workers 的 ' +
-            '<code>fetch</code> 出口被 IMDb 一律回 <code>429</code>。失败时把 <code>IMDB_BACKEND_URL</code> ' +
-            '指向 <code>php-backend/</code> 或 <code>edgeone/</code> 外部后端。' +
-            '<code>/api/v1/douban/*</code> 不受影响，仍可用。',
         doubanNote:
             '豆瓣详情只走网页抓取：仅使用手动配置的 <code>DOUBAN_COOKIE</code>。' +
             '命中反爬后 10 分钟内不再重试网页通道；配置 <code>DOUBAN_BACKEND_URL</code>后改由后端代取。' +
@@ -113,13 +103,6 @@ const COPY: Record<'zh' | 'en', DocCopy> = {
             'import it into Postman, generate an SDK, or run contract tests.',
         fullDefault: 'Full data by default; <code>full=false</code> to slim down',
         runtime: 'Runtime',
-        imdbUnavailable:
-            'The IMDb channel is unavailable on this deployment',
-        imdbUnavailableNote:
-            'IMDb hosts go through <code>connect()</code> (<code>cloudflare:sockets</code>) raw TCP by default, because ' +
-            'Workers <code>fetch</code> egress is answered with <code>429</code> by IMDb. If that fails, point ' +
-            '<code>IMDB_BACKEND_URL</code> at the bundled <code>php-backend/</code> or <code>edgeone/</code> backend.' +
-            '<code>/api/v1/douban/*</code> is unaffected and still works.',
         doubanNote:
             'Douban details use HTML requests only: a manually configured <code>DOUBAN_COOKIE</code> is used when present, ' +
             'After an anti-bot block the HTML ' +
@@ -175,33 +158,26 @@ td code{color:#8ec7ff}
 .badge{display:inline-block;background:#16202f;border:1px solid #2b3a52;color:#7cb3f0;border-radius:999px;padding:2px 10px;font-size:.78rem;margin-right:6px}
 `
 
-function renderEndpointTable(copy: DocCopy, imdbUsable: boolean): string {
-    const imdbDetail = imdbUsable
-        ? `<code>GET /api/v1/imdb/{id}</code>`
-        : `<code>GET /api/v1/imdb/{id}</code> <span class="badge off">501</span>`
-    const imdbSearch = imdbUsable
-        ? `<code>GET /api/v1/imdb/search</code>`
-        : `<code>GET /api/v1/imdb/search</code> <span class="badge off">501</span>`
-
+function renderEndpointTable(copy: DocCopy): string {
     return `
     <table>
       <thead><tr><th>${copy.endpoints}</th><th>${copy.params}</th></tr></thead>
       <tbody>
         <tr><td><code>GET /api/v1/{provider}/{id}</code></td><td><code>provider</code> = ${RESOURCE_SITES.join(' / ')}；<code>id</code>；<code>type</code>（<code>tmdb</code>：movie/tv，<code>trakt</code>：movie/show，可放路径或 query）；<code>full</code> — 所有数据源的统一详情入口</td></tr>
         <tr><td><code>GET /api/v1/{provider}/{type}/{id}</code></td><td>同上，媒体类型放在路径里（仅 TMDb / Trakt 使用）</td></tr>
-        <tr><td>${imdbDetail}</td><td>${copy.fullDefault} — IMDb ${copy.detail}</td></tr>
-        <tr><td>${imdbSearch}</td><td><code>q</code>, <code>limit</code>, <code>type</code>（MOVIE/TV/…，可逗号分隔）, <code>year_from</code>, <code>year_to</code>, <code>exact</code> — IMDb ${copy.search}</td></tr>
+        <tr><td><code>GET /api/v1/imdb/{id}</code></td><td>${copy.fullDefault} — IMDb ${copy.detail}</td></tr>
+        <tr><td><code>GET /api/v1/imdb/search</code></td><td><code>q</code>, <code>limit</code>, <code>type</code>（MOVIE/TV/…，可逗号分隔）, <code>year_from</code>, <code>year_to</code>, <code>exact</code> — IMDb ${copy.search}</td></tr>
         <tr><td><code>GET /api/v1/douban/{id}</code></td><td>${copy.fullDefault} — 豆瓣${copy.detail}（纯数字 ID）</td></tr>
         <tr><td><code>GET /api/v1/douban/search</code></td><td><code>q</code>, <code>limit</code> — 豆瓣${copy.search}</td></tr>
         <tr><td><code>GET /api/v1/bangumi/search</code></td><td><code>q</code>, <code>limit</code>, <code>type</code>（all/book/anime/music/game/real）</td></tr>
         <tr><td><code>GET /api/v1/steam/search</code></td><td><code>q</code>, <code>limit</code> — Steam 应用搜索</td></tr>
         <tr><td><code>GET /api/v1/tmdb/search</code></td><td><code>q</code>, <code>limit</code> — 需要 <code>TMDB_API_KEY</code></td></tr>
-        <tr><td><code>GET /api/v1/trakt/search</code></td><td><code>q</code>, <code>limit</code> — 需要 <code>TRAKT_CLIENT_ID</code></td></tr>
+        <tr><td><code>GET /api/v1/trakt/search</code></td><td><code>q</code>, <code>limit</code> — 需要 <code>TRAKT_API_CLIENT_ID</code></td></tr>
         <tr><td><code>GET /api/v1/search</code></td><td><code>q</code>, <code>source</code>, <code>limit</code> — 聚合搜索（auto/douban/imdb/tmdb/bangumi/trakt/steam）</td></tr>
         <tr><td><code>GET /api/v1/resolve</code></td><td><code>url</code> 或 <code>id</code> 或 <code>q</code>（可配 <code>source</code> / <code>type</code>）— 链接 / 关键词解析后再取详情</td></tr>
         <tr><td><code>GET /api/v1/providers</code></td><td>— 数据源目录：可用 <code>provider</code>、别名与能力</td></tr>
         <tr><td><code>GET /api/v1/douban/cookie-status</code></td><td>检查 Cookie 登录态（缓存 10 分钟，<code>refresh=1</code> 强制刷新）</td></tr>
-        <tr><td><code>GET /api/v1/egress</code></td><td>出口自检：实际出口 IP + IMDb GraphQL 可达性</td></tr>
+        <tr><td><code>GET /api/v1/egress</code></td><td>出口自检：实际出口 IP + IMDb 通道可达性（外部后端或 GraphQL）</td></tr>
         <tr><td><code>GET /api/auth/challenge</code></td><td>— 获取 PoW 挑战（公开）</td></tr>
         <tr><td><code>POST /api/auth/session</code></td><td><code>challenge</code>, <code>solution</code> — 换取 HttpOnly 会话 Cookie</td></tr>
         <tr><td><code>GET /api/auth/session</code></td><td>— 查询当前会话状态</td></tr>
@@ -213,24 +189,19 @@ function renderEndpointTable(copy: DocCopy, imdbUsable: boolean): string {
     </table>`
 }
 
-function renderEnvelopeExample(imdbUsable: boolean, dataSource: string): string {
-    const data = imdbUsable
-        ? `{ "success": true, "site": "imdb", "sid": "tt0111161", "title": "The Shawshank Redemption", "year": 1994, "rating": 9.3 }`
-        : `{ "success": true, "site": "douban", "sid": "1292052", "chinese_title": "肖申克的救赎", "year": "1994" }`
-    // 豆瓣接口不写 X-Data-Source / meta.source，所以只有 IMDb 示例才带这一行
-    const source = imdbUsable ? `,\n    "source": "${dataSource}"` : ''
-
+function renderEnvelopeExample(dataSource: string): string {
     return `{
   "code": 20000,
   "message": "OK",
-  "data": ${data},
+  "data": { "success": true, "site": "imdb", "sid": "tt0111161", "title": "The Shawshank Redemption", "year": 1994, "rating": 9.3 },
   "error": null,
   "meta": {
     "requestId": "3f1c…",
     "timestamp": "2026-01-01T00:00:00.000Z",
     "durationMs": 812,
     "version": "${VERSION}",
-    "cached": false${source}
+    "cached": false,
+    "source": "${dataSource}"
   }
 }`
 }
@@ -252,12 +223,12 @@ function renderHeaderTable(): string {
         ['X-Request-Id', '全链路请求 ID，可透传上游值'],
         ['X-API-Version', 'API 版本号，用于感知破坏性变更'],
         ['X-Business-Code', '数字业务码，与响应体 code 一致'],
-        ['X-Data-Source', '数据通道：graphql / html（豆瓣接口不返回该头）'],
+        ['X-Data-Source', '数据通道：api / graphql / html / probe / backend；非数据接口可能不返回该头'],
         ['X-Cache', 'HIT / MISS / BYPASS'],
         ['X-RateLimit-Limit', '每分钟允许的请求数'],
         ['X-RateLimit-Remaining', '当前窗口剩余配额'],
         ['X-RateLimit-Reset', '配额重置时间（Unix 秒）'],
-        ['Cache-Control', '成功响应 public + s-maxage，便于 CDN 缓存'],
+        ['Cache-Control', '鉴权响应或 4xx/5xx：private, no-store；成功且允许缓存：public, max-age=TTL/2, s-maxage=TTL, stale-while-revalidate=TTL；其余：no-cache'],
         ['ETag', '内容的弱校验值；配合 If-None-Match 可得到 304（不含请求耗时等易变元信息）'],
         ['Retry-After', '限流或上游挑战时建议的重试秒数'],
     ]
@@ -284,7 +255,7 @@ function renderErrorTable(): string {
         ['42900', 'RATE_LIMITED', '429 · 触发限流'],
         ['50000', 'INTERNAL_ERROR', '500 · 未预期的内部错误'],
         ['50100', 'NOT_IMPLEMENTED', '501 · 该能力在当前运行时不可用'],
-        ['50101', 'CONFIG_REQUIRED', '501 · 缺少必需的配置（如 TMDB_API_KEY、QQ_COOKIE）'],
+        ['50101', 'CONFIG_REQUIRED', '501 · 缺少必需的配置（如 TMDB_API_KEY、TRAKT_API_CLIENT_ID、AUTH_SECRET）'],
         ['50200', 'UPSTREAM_ERROR', '502 · 上游异常状态'],
         ['50300', 'UPSTREAM_CHALLENGE', '503 · 持续命中 WAF 挑战'],
         ['50400', 'UPSTREAM_TIMEOUT', '504 · 上游超时'],
@@ -304,7 +275,6 @@ export function renderDocsPage(
     env?: Bindings,
 ): string {
     const copy = COPY[pickLocale(acceptLanguage)]
-    const imdbUsable = canUseImdb(config)
     const cacheLayers = describeCacheStore(createCacheStore(env))
 
     return `<!DOCTYPE html>
@@ -326,17 +296,12 @@ export function renderDocsPage(
     <span class="badge">cache: ${config.cacheTtlSeconds}s</span>
     <span class="badge ${cacheLayers.length > 0 ? '' : 'off'}">persistent: ${cacheLayers.length > 0 ? cacheLayers.join('+') : 'off'}</span>
     <span class="badge">auth: ${config.apiToken ? 'Bearer' : config.authSecret ? 'session' : 'off'}</span>
-    <span class="badge ${imdbUsable ? '' : 'off'}">imdb: ${imdbUsable ? (hasImdbBackend(config) ? 'backend' : 'on') : 'off'}</span>
+    <span class="badge">imdb: ${hasImdbBackend(config) ? 'backend' : 'on'}</span>
     <span class="badge">douban cookie: ${config.doubanCookie ? 'on' : 'off'}</span>
   </p>
 
   <h2>${copy.endpoints}</h2>
-  ${
-        imdbUsable
-            ? ''
-            : `<p class="note warn"><strong>${copy.imdbUnavailable}</strong><br>${copy.imdbUnavailableNote}</p>`
-    }
-  ${renderEndpointTable(copy, imdbUsable)}
+  ${renderEndpointTable(copy)}
   <p class="note">${copy.aliasNote}</p>
   <p class="note">${copy.openapiNote}</p>
 
@@ -357,7 +322,7 @@ curl -X POST "https://your-domain/api/auth/session" \\
 
   <h2>${copy.response}</h2>
   <p>${copy.responseNote}</p>
-  <pre><code>${renderEnvelopeExample(imdbUsable, hasImdbBackend(config) ? 'backend' : 'graphql')}</code></pre>
+  <pre><code>${renderEnvelopeExample(hasImdbBackend(config) ? 'backend' : 'graphql')}</code></pre>
   <p class="note"><strong>code 为数字业务码</strong>，规则是 <code>HTTP 状态码 × 100 + 序号</code>：
   <code>40001</code> 表示 400 家族的第 1 种情况。因此同一个 HTTP 状态下的不同原因可区分
   （<code>40001</code> 是 IMDb ID 格式错、<code>40002</code> 是豆瓣 ID 格式错），
@@ -377,12 +342,7 @@ curl "https://your-domain/api/v1/tmdb/13?type=movie"
 curl "https://your-domain/api/v1/qq_music/f0M4Z4a2"
 
 # IMDb ${copy.detail}
-curl "https://your-domain/api/v1/imdb/tt0111161"${
-        imdbUsable
-            ? ''
-            : `
-# → {"code": 50100, "error": {"type": "NOT_IMPLEMENTED", ...}}：Workers 上不可用`
-    }
+curl "https://your-domain/api/v1/imdb/tt0111161"
 
 # 数据源目录
 curl "https://your-domain/api/v1/providers"

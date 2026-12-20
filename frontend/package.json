@@ -2,7 +2,7 @@
   "name": "pt-gen-frontend",
   "author": "Hares",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.0.1",
   "type": "module",
   "scripts": {
     "dev": "vite",

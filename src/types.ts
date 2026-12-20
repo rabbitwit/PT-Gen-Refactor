@@ -7,6 +7,8 @@ export interface Bindings {
     SESSION_TTL_SECONDS?: string
     /** PoW 难度（前导零 bit 数） */
     POW_DIFFICULTY?: string
+    /** 允许跨源访问的 Origin 白名单（逗号分隔）；未配置时仅允许同源 */
+    CORS_ORIGINS?: string
     IMDB_COOKIE?: string
     IMDB_WAF_TOKEN?: string
     DOUBAN_COOKIE?: string
@@ -19,7 +21,6 @@ export interface Bindings {
     TMDB_API_KEY?: string
     TRAKT_API_CLIENT_ID?: string
     TRAKT_ACCESS_TOKEN?: string
-    QQ_COOKIE?: string
     BANGUMI_ACCESS_TOKEN?: string
     /** 外部 IMDb 后端地址（可填多个，逗号 / 换行分隔） */
     IMDB_BACKEND_URL?: string
@@ -37,6 +38,8 @@ export interface Bindings {
     CAST_SUPPORTING_LIMIT?: string
     CAST_VOICE_LIMIT?: string
     RATE_LIMIT_MAX?: string
+    /** 是否信任反向代理追加的 X-Forwarded-For / X-Real-IP；Vercel 默认开启 */
+    TRUST_PROXY?: string
     RUNTIME?: string
     IS_LOCAL?: string
     PLAYWRIGHT_EXECUTABLE_PATH?: string
@@ -124,6 +127,9 @@ export interface FsCacheBackend {
     read(key: string): Promise<string | undefined>
 
     write(key: string, json: string): Promise<void>
+
+    /** 原子创建文件；已存在返回 false。用于跨进程一次性 nonce 等抢占场景 */
+    writeExclusive?(key: string, json: string): Promise<boolean>
 }
 
 /** 持久化缓存句柄；未配置的层保持 undefined */
@@ -153,6 +159,8 @@ export interface AppConfig {
     sessionTtlSeconds: number
     /** PoW 难度（前导零 bit 数） */
     powDifficulty: number
+    /** 允许跨源访问的 Origin 白名单；未配置时仅允许同源 */
+    corsOrigins: string[]
     imdbCookie?: string
     imdbWafToken?: string
     cacheTtlSeconds: number
@@ -168,6 +176,8 @@ export interface AppConfig {
     /** 配音上限，仅在演员被标注 `voice` 时计入 */
     castVoiceLimit: number
     rateLimitMax: number
+    /** 是否信任反向代理追加的客户端 IP 头；未配置时 Vercel 自动开启 */
+    trustProxy: boolean
     isLocal: boolean
     playwrightExecutablePath?: string
     /** 当前运行时能否启动无头浏览器（用于 HTML 兜底） */
@@ -195,7 +205,6 @@ export interface AppConfig {
     tmdbApiKey?: string
     traktClientId?: string
     traktAccessToken?: string
-    qqCookie?: string
     bangumiAccessToken?: string
 }
 
@@ -205,6 +214,8 @@ export interface AppVariables {
     requestId: string
     startedAt: number
     config: AppConfig
+    /** 当前请求已通过校验的 CORS Origin；未通过为 null */
+    corsOrigin?: string | null
     rateLimit?: { allowed: boolean; limit: number; remaining: number; resetAt: number }
     /** 通过 HttpOnly 会话 Cookie 认证时的会话信息 */
     session?: { sid: string; iat: number; exp: number }

@@ -3,6 +3,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import './App.css'
 import {ApiClientError, getConfig, getDetail, request, search} from './api'
 import {createTranslator, detectLanguage, LANGUAGES} from './i18n'
+import {readLocalStorage, writeLocalStorage} from './storage'
 
 const VERSION = __APP_VERSION__
 
@@ -32,7 +33,7 @@ const STEP_ITEMS = [
 ]
 
 function loadTheme() {
-    const stored = localStorage.getItem(THEME_KEY)
+    const stored = readLocalStorage(THEME_KEY)
     return ['light', 'dark', 'system'].includes(stored) ? stored : 'system'
 }
 
@@ -611,7 +612,7 @@ function StatusPage({t, language, initialConfig}) {
 
 function App() {
     const [language, setLanguage] = useState(() => {
-        const stored = localStorage.getItem(LANGUAGE_KEY)
+        const stored = readLocalStorage(LANGUAGE_KEY)
         return String(stored || detectLanguage())
     })
     const [theme, setTheme] = useState(loadTheme)
@@ -650,12 +651,12 @@ function App() {
     }, [dark])
 
     useEffect(() => {
-        localStorage.setItem(LANGUAGE_KEY, language)
+        writeLocalStorage(LANGUAGE_KEY, language)
         document.documentElement.lang = language
     }, [language])
 
     useEffect(() => {
-        localStorage.setItem(THEME_KEY, theme)
+        writeLocalStorage(THEME_KEY, theme)
     }, [theme])
 
     useEffect(() => {

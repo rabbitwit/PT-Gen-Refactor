@@ -62,7 +62,7 @@ export function bindEdgeOneBlob(getStore: EdgeOneGetStore, env?: unknown): void 
     tryRegisterEdgeOneBlob(env)
 }
 
-type Mount = 'health' | 'docs' | 'callback' | 'api'
+type Mount = 'health' | 'docs' | 'api'
 
 /**
  * EdgeOne 按 `node-functions/` 文件路径挂载函数时，常把前缀从 pathname 里裁掉：
@@ -78,15 +78,12 @@ function restorePath(pathname: string, mount: Mount): string {
         path.startsWith('/health/') ||
         path === '/docs' ||
         path.startsWith('/docs/') ||
-        path === '/callback' ||
-        path.startsWith('/callback/') ||
         path === '/api' ||
         path.startsWith('/api/')
     if (intact) return path
 
     if (mount === 'health') return '/health'
     if (mount === 'docs') return '/docs'
-    if (mount === 'callback') return '/callback'
     if (path === '/' || path === '') return '/api/'
     return `/api${path}`
 }

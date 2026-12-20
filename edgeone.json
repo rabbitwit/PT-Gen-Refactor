@@ -1,7 +1,7 @@
 {
   "$schema": "https://cdnstatic.tencentcs.com/edgeone/pages/docs/edgeone.schema.json",
   "nodeVersion": "24",
-  "installCommand": "npm install && npm --prefix frontend install --include=dev",
+  "installCommand": "npm ci --no-audit --no-fund && npm --prefix frontend ci --include=dev --no-audit --no-fund",
   "buildCommand": "npm run build:all",
   "outputDirectory": "public",
   "cloudFunctions": {

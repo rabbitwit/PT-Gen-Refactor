@@ -91,10 +91,28 @@ function personName(entry: Json): string {
     return text(entry?.person?.name, text(entry?.name))
 }
 
+/**
+ * Trakt 的 crew 条目用 `jobs` 数组表示全部职位，`job` 是逗号拼接的展示串
+ * （如 `"Executive Producer, Producer"`）。优先读取 `jobs`，兼容只有 `job` 的旧数据。
+ */
+function entryJobs(entry: Json): string[] {
+    const raw = entry?.jobs
+    if (Array.isArray(raw) && raw.length > 0) {
+        return raw.map((job: unknown) => text(job).toLowerCase()).filter(Boolean)
+    }
+    const legacy = text(entry?.job)
+    if (!legacy) return []
+    return legacy.split(',').map((job) => job.trim().toLowerCase()).filter(Boolean)
+}
+
+function hasJob(entry: Json, jobs: Set<string>): boolean {
+    return entryJobs(entry).some((job) => jobs.has(job))
+}
+
 /** 人员接口按部门分组，只取真正的主创职位，避免把副导演 / 场记当成导演 */
 function pickCrew(entries: unknown, jobs: Set<string>): Json[] {
     if (!Array.isArray(entries)) return []
-    return entries.filter((entry) => jobs.has(text(entry?.job).toLowerCase()))
+    return entries.filter((entry) => hasJob(entry, jobs))
 }
 
 function links(item: Json, type: 'movie' | 'show') {
@@ -159,13 +177,12 @@ export async function fetchTrakt(
     const crew = people?.crew ?? {}
     const directors = pickCrew(crew.directing, DIRECTOR_JOBS)
     // “created by” 是剧集主创；没有标为 Writer 的条目时用它兜底
-    const writing = [
-        ...(Array.isArray(crew.writing) ? crew.writing : []),
-        ...(Array.isArray(crew['created by']) ? crew['created by'] : []),
-    ]
-    const writers = writing.filter((entry) =>
-        WRITER_JOBS.has(text(entry?.job).toLowerCase()),
-    )
+    const writing = Array.isArray(crew.writing) ? crew.writing : []
+    const createdBy = Array.isArray(crew['created by']) ? crew['created by'] : []
+    const writers = writing.filter((entry: Json) => hasJob(entry, WRITER_JOBS))
+    if (writers.length === 0) {
+        writers.push(...createdBy.filter((entry: Json) => Boolean(personName(entry))))
+    }
     const cast = Array.isArray(people?.cast)
         ? people.cast
             .slice(0, 10)
@@ -227,14 +244,17 @@ export async function searchTrakt(
     query: string,
     limit: number,
 ): Promise<UnifiedSearchItem[]> {
-    const payload = await requestJson<Json[]>(
+    const payload = await requestJson<unknown>(
         client,
         `${TRAKT_BASE}/search/movie,show?query=${encodeURIComponent(query)}&extended=full,images&limit=${limit}`,
         {config, headers: headers(config)},
     )
+    if (!Array.isArray(payload)) {
+        throw ApiError.upstreamError('Trakt 搜索返回格式异常')
+    }
 
     const items: UnifiedSearchItem[] = []
-    for (const entry of payload) {
+    for (const entry of payload as Json[]) {
         const media = entry.movie ?? entry.show
         if (!media) continue
         const type = entry.type === 'show' ? 'show' : 'movie'

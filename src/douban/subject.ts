@@ -1,6 +1,7 @@
 import type {AppConfig, DoubanData, PersonEntry} from '../types'
 import type {HttpClient} from '../lib/http'
 import {ApiError, isApiError} from '../lib/errors'
+import {redactUrl} from '../lib/redact'
 import {throwDoubanCookieExpired} from './cookie-error'
 import {DomQuery, cleanDoubanText} from '../lib/dom'
 import {dedupeCelebrities, parseDoubanRole, selectDoubanCast} from './cast'
@@ -106,7 +107,10 @@ async function fetchDoubanPage(
     }
 
     if (!response.ok) {
-        throw ApiError.upstreamError(`豆瓣返回 HTTP ${response.status}`, {url, status: response.status})
+        throw ApiError.upstreamError(`豆瓣返回 HTTP ${response.status}`, {
+            url: redactUrl(url),
+            status: response.status,
+        })
     }
 
     return html

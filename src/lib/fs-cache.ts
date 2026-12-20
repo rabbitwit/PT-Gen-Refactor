@@ -64,6 +64,19 @@ export function createFsCacheBackend(root = envCacheDir() ?? DEFAULT_CACHE_DIR):
                 throw error
             }
         },
+
+        async writeExclusive(key, json) {
+            const path = resolveSafePath(base, key)
+            if (!path) return false
+            await mkdir(dirname(path), {recursive: true})
+            try {
+                await writeFile(path, json, {encoding: 'utf8', flag: 'wx'})
+                return true
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+                throw error
+            }
+        },
     }
 }
 

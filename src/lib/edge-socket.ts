@@ -1,5 +1,6 @@
 import type {HttpClient, HttpRequestOptions} from './http'
 import {isRedirectStatus, MAX_REDIRECTS, nextRedirectRequest, tooManyRedirectsError} from './redirect'
+import {redactText, redactUrl} from './redact'
 
 /**
  * Cloudflare Workers 的裸 TCP 出站通道。
@@ -69,7 +70,7 @@ function concat(chunks: Uint8Array[], total: number): Uint8Array {
 }
 
 function timeoutError(url: string, timeoutMs: number): Error {
-    const error = new Error(`Request timed out after ${timeoutMs}ms: ${url}`)
+    const error = new Error(`Request timed out after ${timeoutMs}ms: ${redactUrl(url)}`)
     error.name = 'TimeoutError'
     return error
 }
@@ -101,7 +102,7 @@ function describeConnectError(error: unknown): string {
 /** 保留 TimeoutError 语义，其余错误附带可操作的说明 */
 function mapConnectError(error: unknown): Error {
     if (error instanceof Error && error.name === 'TimeoutError') return error
-    const mapped = new Error(describeConnectError(error)) as DescribedError
+    const mapped = new Error(redactText(describeConnectError(error))) as DescribedError
     mapped[DESCRIBED] = true
     return mapped
 }

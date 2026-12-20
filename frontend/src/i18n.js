@@ -1,3 +1,5 @@
+import {readLocalStorage} from './storage'
+
 export const LANGUAGES = [
     {code: 'zh-CN', label: '简体中文', short: '简中'},
     {code: 'zh-TW', label: '繁體中文', short: '繁中'},
@@ -635,7 +637,7 @@ const MESSAGES = {
 }
 
 function detectLanguage() {
-    const stored = localStorage.getItem('ptgen.language')
+    const stored = readLocalStorage('ptgen.language')
     if (stored && MESSAGES[stored]) return stored
 
     const candidates = navigator.languages?.length ? navigator.languages : [navigator.language]

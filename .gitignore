@@ -1,9 +1,7 @@
 # Node.js dependencies
 node_modules/
 
-# Package lock files
-!**/package-lock.json
-package-lock.json
+# Non-npm package managers (npm lock files are committed for reproducible installs)
 pnpm-lock.yaml
 yarn.lock
 
@@ -71,3 +69,5 @@ qodana.yaml
 frontend/public/.well-known/
 .vercel
 .env*
+!.env.example
+docs

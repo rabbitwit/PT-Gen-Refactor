@@ -150,7 +150,7 @@ export async function fetchMelon(
     }
     if (meta['발매사']) data.publisher = meta['발매사']
     if (meta['기획사']) data.planning = meta['기획사']
-    if (meta['유형']) data.album_type = meta['유형']
+    if (meta['유형']) data.album_type = ALBUM_TYPE_TRANSLATIONS[meta['유형']] || meta['유형']
 
     const scoreText = root.select('span[id=gradPointLayer]').first().trimmedText()
     const score = Number(scoreText)

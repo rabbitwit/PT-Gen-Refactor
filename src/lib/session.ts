@@ -10,6 +10,9 @@
  * 短期 TTL + 每 IP/会话限流 + 边缘 WAF，会话机制负责消除“前端内置长期密钥”。
  */
 
+import {TtlCache} from './cache'
+import {redactText} from './redact'
+
 const CHALLENGE_PREFIX = 'ptg1'
 const SESSION_PREFIX = 's1'
 const encoder = new TextEncoder()
@@ -47,7 +50,24 @@ export interface IssuedChallenge {
     expiresAt: number
 }
 
+export interface VerifyChallengeOptions {
+    /**
+     * 可选的跨实例消费器：返回 true 表示本次抢占成功，false 表示挑战已被
+     * 其他实例使用。未提供或抛错时退回进程内单次性保护。
+     */
+    consume?: (nonce: string, expiresAt: number) => Promise<boolean>
+}
+
 const keyCache = new Map<string, Promise<CryptoKey>>()
+/** 已成功使用的挑战 nonce，防止同一份 PoW 解答在有效期内重复换取会话 */
+const usedChallenges = new TtlCache<true>(CHALLENGE_TTL_SECONDS * 1000, 10_000)
+
+/** 原子消费一次挑战 nonce；调用前不能有 await，保证并发请求不会同时通过 */
+function consumeChallenge(nonce: string, expiresAt: number): boolean {
+    if (usedChallenges.get(nonce)) return false
+    usedChallenges.set(nonce, true, Math.max(1000, expiresAt - Date.now()))
+    return true
+}
 
 function hmacKey(secret: string): Promise<CryptoKey> {
     let key = keyCache.get(secret)
@@ -132,7 +152,7 @@ function leadingZeroBits(bytes: Uint8Array): number {
     return bits
 }
 
-/** 生成一次 PoW 挑战；挑战本身是签名过的，服务端无需存储状态 */
+/** 生成一次 PoW 挑战；挑战本身是签名过的，成功兑换后会记录 nonce 防止重放 */
 export async function createChallenge(
     secret: string,
     difficulty: number,
@@ -162,6 +182,7 @@ export async function verifyChallenge(
     secret: string,
     challenge: string,
     solution: unknown,
+    options: VerifyChallengeOptions = {},
 ): Promise<boolean> {
     const parsed = splitToken(challenge, CHALLENGE_PREFIX)
     if (!parsed) return false
@@ -174,6 +195,7 @@ export async function verifyChallenge(
 
     const payload = asObject(decodePayload(parsed.part))
     if (!payload || payload.v !== 1) return false
+    if (typeof payload.n !== 'string' || !payload.n || payload.n.length > 128) return false
     if (typeof payload.e !== 'number' || payload.e < Date.now()) return false
     if (typeof payload.d !== 'number' || payload.d < 1 || payload.d > 24) return false
 
@@ -181,7 +203,23 @@ export async function verifyChallenge(
         'SHA-256',
         encoder.encode(`${challenge}:${solution}`),
     )
-    return leadingZeroBits(new Uint8Array(digest)) >= payload.d
+    if (leadingZeroBits(new Uint8Array(digest)) < payload.d) return false
+
+    // 校验全部完成后再消费 nonce；先同步消费进程内记录，保证同一实例并发提交只有一个成功，
+    // 再通过共享存储抢占，阻止同一挑战在其他 isolate / 实例重复兑换。
+    if (!consumeChallenge(payload.n, payload.e)) return false
+
+    if (options.consume) {
+        try {
+            if (!(await options.consume(payload.n, payload.e))) return false
+        } catch (error) {
+            // 共享存储故障时退回进程内保护，避免缓存故障导致认证整体不可用
+            const message = error instanceof Error ? error.message : String(error)
+            console.warn('[Auth] PoW shared replay check failed:', redactText(message))
+        }
+    }
+
+    return true
 }
 
 /** 签发短期会话 token（放在 HttpOnly Cookie 中，不返回给前端 JS） */

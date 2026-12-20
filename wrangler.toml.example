@@ -16,7 +16,7 @@ enabled = true
 [assets]
 directory = "./public"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/health", "/health/", "/docs", "/docs/", "/openapi.json", "/trakt/*", "/callback"]
+run_worker_first = ["/api/*", "/health", "/health/", "/docs", "/docs/", "/openapi.json"]
 
 [vars]
 CACHE_TTL_SECONDS = "600"
@@ -39,9 +39,9 @@ ENABLED_DATABASE = "true"
 # AUTH_SECRET
 # DOUBAN_BACKEND_URL / DOUBAN_BACKEND_TOKEN / DOUBAN_COOKIE / DOUBAN_COOKIE_EXPIRES_AT
 # TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID
-# IMDB_BACKEND_URL / IMDB_BACKEND_TOKEN / IMDB_COOKIE
+# IMDB_BACKEND_URL / IMDB_BACKEND_TOKEN / IMDB_COOKIE / IMDB_WAF_TOKEN
 # 后端地址支持多个端点，逗号或换行分隔；拿不到数据就试下一个
-# TMDB_API_KEY / TRAKT_API_CLIENT_ID（Trakt 必填，否则拉不到数据） / QQ_COOKIE
+# TMDB_API_KEY / TRAKT_API_CLIENT_ID（Trakt 必填，否则拉不到数据） / BANGUMI_ACCESS_TOKEN
 # ---------------------------------------------------------------------------
 
 # 持久化缓存（可选）：绑定后详情数据会同时写入 R2 与 D1。

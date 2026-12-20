@@ -1,5 +1,6 @@
 import type {AppConfig, Bindings, RuntimeKind} from './types'
 import {readBoolean, readEnv, readNonNegativeNumber, readNumber, splitBackendUrls} from './lib/env'
+import {parseCorsOrigins} from './lib/cors'
 
 export {API_VERSION, VERSION} from './version'
 
@@ -42,6 +43,8 @@ export function detectRuntime(override?: string): RuntimeKind {
 
 export function resolveConfig(env: Bindings | undefined): AppConfig {
     const runtime = detectRuntime(readEnv(env, 'RUNTIME'))
+    // Vercel 的 Node Function 前面有平台代理；其它自建部署默认不信任客户端可伪造的头
+    const isVercel = readBoolean(env, 'VERCEL')
 
     // 浏览器二进制的来源按平台区分：
     // - Linux（Vercel / Docker / 面板服）：用 @sparticuz/chromium，无需 playwright install
@@ -63,6 +66,7 @@ export function resolveConfig(env: Bindings | undefined): AppConfig {
         sessionTtlSeconds: Math.min(86_400, Math.max(60, readNumber(env, 'SESSION_TTL_SECONDS', 1800))),
         // 前导零 bit 数：12 约 4096 次哈希，浏览器通常几百毫秒内完成
         powDifficulty: Math.min(20, Math.max(8, readNumber(env, 'POW_DIFFICULTY', 12))),
+        corsOrigins: parseCorsOrigins(readEnv(env, 'CORS_ORIGINS')),
 
         imdbCookie: readEnv(env, 'IMDB_COOKIE'),
         imdbWafToken: readEnv(env, 'IMDB_WAF_TOKEN'),
@@ -77,6 +81,7 @@ export function resolveConfig(env: Bindings | undefined): AppConfig {
         castVoiceLimit: Math.min(readNumber(env, 'CAST_VOICE_LIMIT', 5), 50),
         // 0 关闭限流（只建议本地调试时使用）
         rateLimitMax: readNonNegativeNumber(env, 'RATE_LIMIT_MAX', 60),
+        trustProxy: readBoolean(env, 'TRUST_PROXY', isVercel),
         isLocal,
         playwrightExecutablePath: readEnv(env, 'PLAYWRIGHT_EXECUTABLE_PATH'),
         canUseBrowser,
@@ -93,7 +98,6 @@ export function resolveConfig(env: Bindings | undefined): AppConfig {
         tmdbApiKey: readEnv(env, 'TMDB_API_KEY'),
         traktClientId: readEnv(env, 'TRAKT_API_CLIENT_ID'),
         traktAccessToken: readEnv(env, 'TRAKT_ACCESS_TOKEN'),
-        qqCookie: readEnv(env, 'QQ_COOKIE'),
         bangumiAccessToken: readEnv(env, 'BANGUMI_ACCESS_TOKEN'),
     }
 }
@@ -103,21 +107,7 @@ export function canUseHtmlFallback(config: AppConfig): boolean {
     return config.canUseBrowser || Boolean(config.imdbCookie) || Boolean(config.imdbWafToken)
 }
 
-/**
- * IMDb 接口在当前部署上是否可用。
- *
- * - Node / Vercel / Bun：`fetch` 直连 IMDb
- * - Cloudflare Workers：先试 `connect()`（`cloudflare:sockets`）裸 TCP；IMDb 域名在
- *   Cloudflare 前端后面，多数情况会被判 `TCP Loop detected`，此时退回 `fetch`（可能 429）。
- *   外部后端（`IMDB_BACKEND_URL`）是 Workers 上唯一稳定的通道。
- *
- * 因此所有运行时都尝试提供 IMDb 接口：边缘上失败会返回上游错误，而不是预先 501。
- */
-export function canUseImdb(_config: AppConfig): boolean {
-    return true
-}
-
-/** 是否配置了外部 IMDb 后端。Workers 上通常用作唯一数据通道 */
+/** 是否配置了外部 IMDb 后端。Workers 上通常用作唯一稳定通道 */
 export function hasImdbBackend(config: AppConfig): boolean {
     return config.imdbBackendUrls.length > 0
 }

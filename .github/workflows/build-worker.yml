@@ -38,9 +38,9 @@ jobs:
         with:
           node-version: '22'
 
-      # 根目录 package-lock.json 不入库，这里用 npm install
+      # 使用入库的 package-lock.json 做可复现安装
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       # wrangler 自己打包 src/index.ts，不需要先跑 tsup
       - name: Build single-file Worker

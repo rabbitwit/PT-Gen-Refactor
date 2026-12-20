@@ -1,7 +1,8 @@
 import type {AppConfig} from '../types'
 import {ApiError, ErrorCode, isApiError} from './errors'
 import {createDirectSocketClient} from './edge-socket'
-import {abortableTimeout, isTimeoutError} from './timeout'
+import {abortableTimeout, createTimeoutError, isTimeoutError, withResponseTimeout} from './timeout'
+import {redactText, redactUrl} from './redact'
 
 export interface HttpRequestOptions {
     timeoutMs: number
@@ -23,11 +24,7 @@ function normalizeHeaders(base: Record<string, string> | undefined): Record<stri
 }
 
 function wrapTimeoutError(error: unknown, url: string, timeoutMs: number): Error {
-    if (isTimeoutError(error)) {
-        const timeoutError = new Error(`Request timed out after ${timeoutMs}ms: ${url}`)
-        timeoutError.name = 'TimeoutError'
-        return timeoutError
-    }
+    if (isTimeoutError(error)) return createTimeoutError(url, timeoutMs)
     return error instanceof Error ? error : new Error(String(error))
 }
 
@@ -37,17 +34,18 @@ const directClient: HttpClient = {
     async request(url, options) {
         const {signal, clear} = abortableTimeout(options.timeoutMs)
         try {
-            return await fetch(url, {
+            const response = await fetch(url, {
                 method: options.method ?? 'GET',
                 headers: normalizeHeaders(options.headers),
                 body: options.body,
                 redirect: options.redirect ?? 'follow',
                 signal,
             })
+            // 计时器保留到响应体读取完成，避免上游先回头再无限拖住 body
+            return withResponseTimeout(response, signal, clear, options.timeoutMs, url)
         } catch (error) {
-            throw wrapTimeoutError(error, url, options.timeoutMs)
-        } finally {
             clear()
+            throw wrapTimeoutError(error, url, options.timeoutMs)
         }
     },
 }
@@ -89,7 +87,7 @@ function getEdgeDirectClient(): HttpClient {
                     // 超时不重试：两条链路各等一次会把总耗时翻倍
                     if (isApiError(error) && error.symbol === ErrorCode.UPSTREAM_TIMEOUT) throw error
                     const reason = error instanceof Error ? error.message : String(error)
-                    console.warn(`[fetch] socket 直连 ${url} 失败（${reason}），改用 fetch`)
+                    console.warn(`[fetch] socket 直连 ${redactUrl(url)} 失败（${redactText(reason)}），改用 fetch`)
                     return fetchClient.request(url, options)
                 }
             },
@@ -106,22 +104,61 @@ function getEdgeDirectClient(): HttpClient {
  * 这里统一转成 `UPSTREAM_TIMEOUT` / `UPSTREAM_ERROR`，并在 details 里带上域名、
  * 通道和原始原因，调用方能直接看出是哪个上游不可达。
  */
+function toUpstreamError(error: unknown, url: string, label: string): ApiError {
+    if (error instanceof ApiError) return error
+    const safeUrl = redactUrl(url)
+    if (isTimeoutError(error)) {
+        return ApiError.upstreamTimeout(`上游请求超时: ${safeUrl}`)
+    }
+    return ApiError.upstreamError(`上游请求失败: ${safeUrl}`, {
+        url: safeUrl,
+        channel: label,
+        cause: redactText(error instanceof Error ? error.message : String(error)),
+    })
+}
+
+/** 响应体读取阶段也可能超时 / 断流，同样归一化成上游错误 */
+function normalizeResponseErrors(response: Response, url: string, label: string): Response {
+    if (!response.body) return response
+    const reader = response.body.getReader()
+    const stream = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            try {
+                const {done, value} = await reader.read()
+                if (done) {
+                    controller.close()
+                    return
+                }
+                controller.enqueue(value)
+            } catch (error) {
+                void reader.cancel().catch(() => undefined)
+                controller.error(toUpstreamError(error, url, label))
+            }
+        },
+        async cancel(reason) {
+            try {
+                await reader.cancel(reason)
+            } catch {
+                /* ignore */
+            }
+        },
+    })
+    return new Response(stream, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+    })
+}
+
 function normalizeUpstreamErrors(client: HttpClient): HttpClient {
     return {
         label: client.label,
         async request(url, options) {
             try {
-                return await client.request(url, options)
+                const response = await client.request(url, options)
+                return normalizeResponseErrors(response, url, client.label)
             } catch (error) {
-                if (error instanceof ApiError) throw error
-                if (error instanceof Error && error.name === 'TimeoutError') {
-                    throw ApiError.upstreamTimeout(`上游请求超时: ${url}`)
-                }
-                throw ApiError.upstreamError(`上游请求失败: ${url}`, {
-                    url,
-                    channel: client.label,
-                    cause: error instanceof Error ? error.message : String(error),
-                })
+                throw toUpstreamError(error, url, client.label)
             }
         },
     }

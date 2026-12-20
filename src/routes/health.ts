@@ -1,6 +1,6 @@
 import type {Context} from 'hono'
 import type {AppEnv} from '../types'
-import {API_VERSION, canUseHtmlFallback, canUseImdb, hasDoubanBackend, hasImdbBackend} from '../config'
+import {API_VERSION, canUseHtmlFallback, hasDoubanBackend, hasImdbBackend} from '../config'
 import {sendSuccess} from '../lib/response'
 import {createCacheStore, describeCacheStore} from '../lib/persistent-cache'
 import {getCachedDoubanCookieHealth} from '../douban/cookie-health'
@@ -23,8 +23,8 @@ export function handleHealth(c: Context<AppEnv>) {
             runtime: config.runtime,
             version: API_VERSION,
             capabilities: {
-                graphql: canUseImdb(config) && !hasImdbBackend(config),
-                imdb: canUseImdb(config),
+                graphql: !hasImdbBackend(config),
+                imdb: true,
                 /** IMDb 数据走外部后端，Workers 上的唯一方式 */
                 imdbBackend: hasImdbBackend(config),
                 htmlFallback: canUseHtmlFallback(config),
@@ -48,7 +48,7 @@ export function handleHealth(c: Context<AppEnv>) {
         },
         {
             cache: 'bypass',
-            origin: c.req.header('origin') ?? null,
+            origin: c.get('corsOrigin') ?? null,
             message: '服务运行正常',
         },
     )

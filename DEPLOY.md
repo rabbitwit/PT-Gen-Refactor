@@ -15,11 +15,11 @@
 
 ## 0. 通用准备
 
-要求：Node.js >= 20（Vercel 按 `package.json` 的 `engines` 使用 26.x；EdgeOne 控制台为 24）。
+要求：Node.js >= 22（CI 使用 22；Vercel 按 `package.json` 的 `engines` 选择版本；EdgeOne 控制台固定 24）。
 
 ```bash
-# 后端依赖
-npm install
+# 后端依赖（使用入库的 package-lock.json）
+npm ci
 
 # 前端依赖（vite 在 frontend/，根目录 install 不会安装）
 npm run install:frontend
@@ -70,15 +70,16 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 |-------------------------------------------|------------|---------------------------------------------------------------------------------------------------------|
 | `DOUBAN_BACKEND_URL`                      | 推荐         | 外部豆瓣后端，**只支持 `/api/v1`**：`https://<host>/api/v1/douban`，也可只填 `https://<host>` 或 `https://<host>/api/v1` |
 | `DOUBAN_BACKEND_TOKEN`                    | 配合上者       | 以 `Authorization: Bearer` 发送                                                                            |
-| `IMDB_BACKEND_URL`                        | Workers 必填 | 外部 IMDb 后端：`https://<host>/api/v1/imdb`                                                                 |
+| `IMDB_BACKEND_URL`                        | Workers 推荐 | 外部 IMDb 后端：`https://<host>/api/v1/imdb`                                                                 |
 | `IMDB_BACKEND_TOKEN`                      | 配合上者       | 同上                                                                                                      |
+| `IMDB_COOKIE` / `IMDB_WAF_TOKEN`          | 可选         | HTML 兜底；Workers 无浏览器时需要 `IMDB_COOKIE` 或 `IMDB_WAF_TOKEN` 才能走 HTML                                    |
 | `DOUBAN_COOKIE`                           | 可选         | 没有后端时抓取豆瓣网页用；含内嵌引号，写法见 §4.3「豆瓣 Cookie 的特殊写法」                                                            |
 | `TMDB_API_KEY`                            | 可选         | TMDb v3 Key 或 v4 Read Token                                                                             |
 | `TRAKT_API_CLIENT_ID`                     | Trakt 必需   | 否则 Trakt 数据拉不到                                                                                          |
-| `QQ_COOKIE`                               | 可选         | QQ 音乐部分接口                                                                                               |
+| `BANGUMI_ACCESS_TOKEN`                    | 可选         | Bangumi Access Token，提高 API 额度                                                                         |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | 可选         | 豆瓣 Cookie 到期前 24 小时告警                                                                                   |
 
-> **IMDb 在 Cloudflare Workers 上必须配置外部后端。** Workers 的 `fetch` 出口常被 IMDb 429；`connect()` 裸 TCP 又因为 IMDb 在 Cloudflare 前端后面而报 `TCP Loop detected`。外部后端是唯一稳定通道。
+> **IMDb 在 Cloudflare Workers 上强烈建议配置外部后端。** Workers 的 `fetch` 出口常被 IMDb 429；`connect()` 裸 TCP 又因为 IMDb 在 Cloudflare 前端后面而报 `TCP Loop detected`。外部后端是唯一稳定通道。
 
 ### 运行参数（一般不用改）
 
@@ -91,13 +92,15 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `RATING_REFRESH_SECONDS`           | `1296000`          | 命中缓存后回源比对评分的间隔（15 天），`0` 关闭                         |
 | `REQUEST_TIMEOUT_MS`               | `30000`            | 上游请求超时                                              |
 | `RATE_LIMIT_MAX`                   | `60`               | 每 IP 每分钟请求上限                                        |
+| `TRUST_PROXY`                      | 自动                 | 是否信任代理头中的客户端 IP；默认关闭，Vercel 自动开启（防止客户端伪造 IP 绕过限流）  |
 | `RUNTIME`                          | 自动                 | 强制 `node` / `bun` / `edge`（一般不需要）                   |
-| `ALLOW_CLIENT_PROXY` / `PROXY_URL` | `false` / 空        | 出站代理；`ALLOW_CLIENT_PROXY` 会引入 SSRF 风险，默认关闭          |
+| `CORS_ORIGINS`                     | 空                  | 跨源 CORS 白名单（逗号 / 分号 / 空白分隔）；默认仅允许同源                |
+| `PLAYWRIGHT_EXECUTABLE_PATH`       | 自动                 | Playwright Chromium 可执行文件路径（Node 自定义环境）              |
 
 配置写在哪里：
 
 - 本地 Node / Bun：工作目录的 `.env`（Node / Bun 入口会自动加载）
-- 本地 Wrangler：`.dev.vars`
+- 本地 Wrangler：`.dev.vars`（注意：Wrangler 4.176+ 在没有 `.dev.vars` 时会自动加载 `.env` 并把其中变量当作本地密钥；`.env` 里的空值也会覆盖 `wrangler.toml` 的 `[vars]`。因此使用 `wrangler dev` 时请保留一个 `.dev.vars`（可为空或只写注释），不要把本地 `.env` 当作 Workers 配置）
 - Workers 远端：`npx wrangler secret put <NAME>`
 - Vercel：项目 Environment Variables 或 `npx vercel env add`
 - EdgeOne：`npx edgeone makers env set`
@@ -121,6 +124,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 - 单条数据超过约 900 KB 时跳过 D1 写入（D1 单行上限 1 MB），R2 不受影响。
 - `RATING_REFRESH_SECONDS`（默认 15 天）到期后回源比对评分：有变化就重写 R2 / D1 并返回新条目，没变化不重写，回源失败继续返回旧缓存。
 - Node / Bun 用 `data/cache/`（`CACHE_DIR` 可改）；Vercel 用 Blob；EdgeOne 用 Blob。
+- PoW 挑战兑换成功后会通过上述持久层写入已消费 nonce（`auth-pow/<sha256(nonce)>.json`，TTL 与挑战过期时间一致）；D1 与本地文件使用原子抢占，R2 / Blob / EdgeOne 为 best-effort 去重。多实例部署需启用对应持久层（Workers 至少绑定 R2 或 D1，Vercel/EdgeOne 启用 Blob，Node/Bun 共享 `CACHE_DIR`），否则退回进程内单次性保护。
 - 本地 `wrangler dev` 的 R2 / D1 是 Miniflare 模拟（`.wrangler/state`），**不会出现在 Cloudflare 控制台**；验证远端桶请用 `wrangler dev --remote` 或部署后请求一次。
 
 ---
@@ -158,7 +162,7 @@ npm run deploy:workers
 
 - `main = "src/index.ts"`：Wrangler 自己打包 TypeScript，不需要先 `npm run build`
 - `[assets] directory = "./public"`：前端静态资源，SPA 回退到 `index.html`
-- `run_worker_first`：`/api/*`、`/health`、`/docs`、`/openapi.json`、`/trakt/*`、`/callback` 交给 Worker，其余走静态资源
+- `run_worker_first`：`/api/*`、`/health`、`/health/`、`/docs`、`/docs/`、`/openapi.json` 交给 Worker，其余走静态资源
 - 不需要 `nodejs_compat`
 
 部署完成后 Worker 默认域名是 `https://<name>.<account>.workers.dev`（若关闭了 `workers_dev`，请在控制台绑定自定义域名）。
@@ -258,7 +262,7 @@ npx wrangler deploy --dry-run --outdir dist/bundle --config wrangler.bundle.toml
 - `buildCommand`：`npm run build:all`
 - `outputDirectory`：`public`
 - `api/index.js`：Node.js Serverless Function（不是 Edge），`maxDuration` 60 秒
-- `/api/*`、`/health`、`/docs`、`/openapi.json`、`/trakt/*`、`/callback` 重写到该函数
+- `/api/*`、`/health`、`/health/`、`/docs`、`/docs/`、`/openapi.json` 重写到该函数
 
 ### 3.2 CLI 部署
 
@@ -357,7 +361,7 @@ ll="118281";bid=xxxxxx;dbcl2="123456:abcdef";ck=xxxx
 npx edgeone makers env set DOUBAN_COOKIE 'll="118281"; bid=xxxxxx; dbcl2="123456:abcdef"; ck=xxxx' -e production
 ```
 
-Git Bash / macOS / Linux 同样用单引号；`QQ_COOKIE` 含 `"` 或空格时也用同一写法。**不要用 cmd.exe**，它只认双引号，无法安全传入这段 Cookie。
+Git Bash / macOS / Linux 同样用单引号；其它含 `"` 或空格的 Cookie（如 `IMDB_COOKIE`）也同理。**不要用 cmd.exe**，它只认双引号，无法安全传入这段 Cookie。
 
 确认没有被截断：
 
@@ -384,7 +388,7 @@ npx edgeone makers deploy -e production
 ### 5.1 Node.js（VPS / 容器）
 
 ```bash
-npm install
+npm ci
 npm run install:frontend
 npm run build:all
 
@@ -427,7 +431,7 @@ bun run index.ts
 - 建议设置 `NODE_ENV=production`
 - Bun 的 `idleTimeout` 已调到 255 秒，避免反代先于应用超时返回 HTML 502
 
-本地开发请继续用 `npm install`；确实需要 Bun 安装开发依赖时用 `bun install --production=false`。
+本地开发请使用 `npm ci`；需要更新依赖时运行 `npm install` 并提交 `package-lock.json`。确实需要 Bun 安装开发依赖时用 `bun install --production=false`。
 
 ---
 
@@ -484,7 +488,7 @@ curl -s -H "Authorization: Bearer <API_TOKEN>" <base>/api/egress
 
 ```bash
 git pull
-npm install
+npm ci
 npm run install:frontend
 npm run typecheck
 npm run build:all

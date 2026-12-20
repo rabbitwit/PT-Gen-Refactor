@@ -22,6 +22,7 @@
   "include": [
     "index.ts",
     "src/**/*.ts",
+    "tests/**/*.ts",
     "api/**/*.ts",
     "node-functions/**/*.ts",
     "tsup.config.ts"

@@ -104,6 +104,11 @@ export async function fetchDoubanBook(
         root.select('span').attr('property="v:itemreviewed"').trimmedText(),
         text(ld.name),
     )
+    if (!title) {
+        throw ApiError.upstreamError('豆瓣读书页面解析失败：未找到条目标题（可能被重定向到登录页）', {
+            status: response.status,
+        })
+    }
     const poster = root.attr('id="mainpic"').select('a').class('nbg').getAttr('href') ?? ''
     const ratingText = root.select('strong').attr('property="v:average"').trimmedText()
     const votesText = root.select('span').attr('property="v:votes"').trimmedText()

@@ -70,7 +70,7 @@ search.get('/', async (c) => {
     const config = c.get('config')
     const requestId = c.get('requestId')
     const startedAt = c.get('startedAt')
-    const origin = c.req.header('origin') ?? null
+    const origin = c.get('corsOrigin') ?? null
 
     const query = c.req.query('q')?.trim()
     if (!query) throw ApiError.badRequest('缺少查询参数 q', {example: '/api/v1/search?q=盗梦空间'})

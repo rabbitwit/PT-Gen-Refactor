@@ -81,7 +81,9 @@ export async function fetchTmdb(
     config: AppConfig,
     mediaTypeRaw: string,
     rawId: string,
+    options: {full?: boolean} = {},
 ): Promise<ProviderBaseData> {
+    const full = options.full !== false
     const mediaType = mediaTypeRaw === 'tv' || mediaTypeRaw === 'show' ? 'tv' : 'movie'
     const sid = assertId(rawId, /^\d+$/, 'tmdb', '550')
 
@@ -120,18 +122,20 @@ export async function fetchTmdb(
             ? `${detail.vote_average.toFixed(1)} / 10 from ${detail.vote_count ?? 0} users`
             : ''
 
-    const episodeRuntime = isMovie
-        ? ''
-        : await resolveEpisodeRuntime(client, config, sid, detail)
+    const [episodeRuntime, formattedImdbRating] = await Promise.all([
+        isMovie ? Promise.resolve('') : resolveEpisodeRuntime(client, config, sid, detail),
+        imdbId && full
+            ? resolveImdbRating(client, config, imdbId, 'tmdb')
+            : Promise.resolve(null),
+    ])
 
     let imdbRating = ''
     let imdbAverage: string | number = 0
     let imdbVotes: string | number = 0
-    if (imdbId) {
-        const formatted = await resolveImdbRating(client, config, imdbId, 'tmdb')
-        imdbRating = formatted.formatted
-        imdbAverage = formatted.average
-        imdbVotes = formatted.votes
+    if (formattedImdbRating) {
+        imdbRating = formattedImdbRating.formatted
+        imdbAverage = formattedImdbRating.average
+        imdbVotes = formattedImdbRating.votes
     }
 
     return providerData('tmdb', sid, {

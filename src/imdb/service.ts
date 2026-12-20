@@ -147,8 +147,7 @@ export async function fetchTitle(
 
     // 边缘运行时没有浏览器；只有 Node/Bun 才可能用 HTML + cookie 兜底
     if (config.runtime !== 'edge' && canUseHtmlFallback(config)) {
-        channels.push({name: 'html', run: html})
-        // 第二轮 HTML：前面的通道都失败时，强制刷新 cookie 再试一次
+        // fetchImdbHtml 内部已实现“挑战后强制刷新 cookie 再试一次”，无需重复注册通道
         channels.push({name: 'html', run: html})
     }
 
@@ -249,5 +248,5 @@ export function normalizeFetchError(error: unknown): ApiError {
     if (isTimeoutError(error)) {
         return ApiError.upstreamTimeout(error instanceof Error ? error.message : undefined)
     }
-    return ApiError.internal(error instanceof Error ? error.message : String(error), error)
+    return ApiError.internal('服务内部错误', error)
 }
