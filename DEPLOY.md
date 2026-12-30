@@ -124,7 +124,6 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 - 单条数据超过约 900 KB 时跳过 D1 写入（D1 单行上限 1 MB），R2 不受影响。
 - `RATING_REFRESH_SECONDS`（默认 15 天）到期后回源比对评分：有变化就重写 R2 / D1 并返回新条目，没变化不重写，回源失败继续返回旧缓存。
 - Node / Bun 用 `data/cache/`（`CACHE_DIR` 可改）；Vercel 用 Blob；EdgeOne 用 Blob。
-- PoW 挑战兑换成功后会通过上述持久层写入已消费 nonce（`auth-pow/<sha256(nonce)>.json`，TTL 与挑战过期时间一致）；D1 与本地文件使用原子抢占，R2 / Blob / EdgeOne 为 best-effort 去重。多实例部署需启用对应持久层（Workers 至少绑定 R2 或 D1，Vercel/EdgeOne 启用 Blob，Node/Bun 共享 `CACHE_DIR`），否则退回进程内单次性保护。
 - 本地 `wrangler dev` 的 R2 / D1 是 Miniflare 模拟（`.wrangler/state`），**不会出现在 Cloudflare 控制台**；验证远端桶请用 `wrangler dev --remote` 或部署后请求一次。
 
 ---

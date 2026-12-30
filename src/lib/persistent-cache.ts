@@ -667,66 +667,6 @@ export async function writeCache(
     ])
 }
 
-/**
- * 一次性抢占一个共享键：已存在返回 false，成功写入返回 true。
- *
- * 用于 PoW challenge 等必须跨实例防重放的场景。优先使用 D1 的
- * `INSERT OR IGNORE` 与本地文件 `wx` 创建实现原子抢占；R2 / Blob / EO
- * 没有统一的创建条件接口，采用“先读后写”的 best-effort 去重。
- * 没有配置任何持久层或存储异常时返回 true，让调用方退回进程内保护，
- * 避免缓存故障导致认证整体不可用。
- */
-export async function claimCacheKey(
-    store: CacheStore | undefined,
-    keys: CacheKeys,
-    value: unknown,
-    ttlSeconds?: number,
-): Promise<boolean> {
-    if (!store?.enabled || !hasPersistentCache(store)) return true
-
-    const existing = await readCache(store, keys, ttlSeconds)
-    if (existing) return false
-
-    let json: string
-    try {
-        json = encode(value)
-    } catch (error) {
-        console.warn('[Cache] claim serialize failed:', describe(error))
-        return true
-    }
-
-    if (store.fs?.writeExclusive) {
-        try {
-            if (!(await store.fs.writeExclusive(keys.r2, json))) return false
-        } catch (error) {
-            console.warn(`[Cache] FS claim failed for ${keys.r2}:`, describe(error))
-        }
-    }
-
-    if (store.d1) {
-        try {
-            const result = (await store.d1
-                // D1 是运行时绑定，IDEA 没有对应数据源可做 SQL 校验
-                // noinspection SqlNoDataSourceInspection
-                .prepare('INSERT OR IGNORE INTO cache (key, data, timestamp) VALUES (?, ?, ?)')
-                .bind(keys.d1, json, Date.now())
-                .run()) as {meta?: {changes?: number}} | undefined
-            if (result?.meta?.changes === 0) return false
-        } catch (error) {
-            console.warn(`[Cache] D1 claim failed for ${keys.d1}:`, describe(error))
-        }
-    }
-
-    const writes: Array<Promise<void>> = [
-        writeR2(store, keys.r2, json),
-        writeBlob(store, keys.r2, json),
-        writeEo(store, keys.r2, json),
-    ]
-    if (!store.fs?.writeExclusive) writes.push(writeFs(store, keys.r2, json))
-    await Promise.all(writes)
-    return true
-}
-
 export interface ReadThroughOptions<T> {
     /** 进程内缓存实例；不需要时留空 */
     memory?: TtlCache<T>

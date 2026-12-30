@@ -11,7 +11,6 @@
  */
 
 import {TtlCache} from './cache'
-import {redactText} from './redact'
 
 const CHALLENGE_PREFIX = 'ptg1'
 const SESSION_PREFIX = 's1'
@@ -48,14 +47,6 @@ export interface IssuedChallenge {
     challenge: string
     difficulty: number
     expiresAt: number
-}
-
-export interface VerifyChallengeOptions {
-    /**
-     * 可选的跨实例消费器：返回 true 表示本次抢占成功，false 表示挑战已被
-     * 其他实例使用。未提供或抛错时退回进程内单次性保护。
-     */
-    consume?: (nonce: string, expiresAt: number) => Promise<boolean>
 }
 
 const keyCache = new Map<string, Promise<CryptoKey>>()
@@ -182,7 +173,6 @@ export async function verifyChallenge(
     secret: string,
     challenge: string,
     solution: unknown,
-    options: VerifyChallengeOptions = {},
 ): Promise<boolean> {
     const parsed = splitToken(challenge, CHALLENGE_PREFIX)
     if (!parsed) return false
@@ -205,21 +195,7 @@ export async function verifyChallenge(
     )
     if (leadingZeroBits(new Uint8Array(digest)) < payload.d) return false
 
-    // 校验全部完成后再消费 nonce；先同步消费进程内记录，保证同一实例并发提交只有一个成功，
-    // 再通过共享存储抢占，阻止同一挑战在其他 isolate / 实例重复兑换。
-    if (!consumeChallenge(payload.n, payload.e)) return false
-
-    if (options.consume) {
-        try {
-            if (!(await options.consume(payload.n, payload.e))) return false
-        } catch (error) {
-            // 共享存储故障时退回进程内保护，避免缓存故障导致认证整体不可用
-            const message = error instanceof Error ? error.message : String(error)
-            console.warn('[Auth] PoW shared replay check failed:', redactText(message))
-        }
-    }
-
-    return true
+    return consumeChallenge(payload.n, payload.e)
 }
 
 /** 签发短期会话 token（放在 HttpOnly Cookie 中，不返回给前端 JS） */

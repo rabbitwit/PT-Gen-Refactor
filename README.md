@@ -204,7 +204,7 @@ npm run build
     "requestId": "…",
     "timestamp": "2026-01-01T00:00:00.000Z",
     "durationMs": 812,
-    "version": "2.0.1",
+    "version": "2.0.2",
     "cached": false,
     "source": "api"
   }

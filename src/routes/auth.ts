@@ -5,7 +5,6 @@ import {ApiError} from '../lib/errors'
 import {sendSuccess} from '../lib/response'
 import {RateLimiter} from '../lib/rate-limit'
 import {getClientIp} from '../lib/client-ip'
-import {createChallengeConsumer} from '../lib/challenge-replay'
 import {
     SESSION_COOKIE,
     createChallenge,
@@ -124,9 +123,7 @@ auth.post('/session', async (c) => {
         throw ApiError.badRequest('缺少 challenge 或 solution')
     }
 
-    const valid = await verifyChallenge(secret, body.challenge, body.solution, {
-        consume: createChallengeConsumer(c.env),
-    })
+    const valid = await verifyChallenge(secret, body.challenge, body.solution)
     if (!valid) {
         throw ApiError.unauthorized('验证失败或挑战已过期，请重新获取挑战')
     }

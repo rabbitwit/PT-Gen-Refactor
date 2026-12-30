@@ -1,12 +1,20 @@
 # 版本更新说明
 
-## v2.0.1 (当前版本)
+## v2.0.2 (当前版本)
+
+### 修复
+
+- 安全：移除 PoW 挑战 nonce 的持久化存储，认证流程不再向 R2 / D1 / Blob / 本地目录写入 `auth-pow/*.json`；保留进程内一次性防重放与挑战过期校验
+- 依赖：升级 `tsx` 至 `^4.23.18`，修复 CVE-2026-160213 安全告警
+- 代码质量：简化 PoW 校验返回逻辑
+
+## v2.0.1
 
 ### 修复与加固
 
 - 安全：受保护响应统一 `Cache-Control: private, no-store` 与 `Vary: Authorization, Cookie`；错误响应、上游 URL 与日志统一脱敏（含 5xx、后端与静态库错误）
 - 安全：限流先于鉴权，支持可信代理解析客户端 IP（`TRUST_PROXY` / Cloudflare / Bun `requestIP`），公开 GET 与 405 同样受限；拒绝通过 `?key=` 传递 API Token；CORS 仅放行白名单 Origin
-- 安全：PoW 挑战支持共享存储防重放（D1 / 文件系统原子抢占），`nonce` 过期与一次性校验；缓存键与静态库路径增加目录穿越防护
+- 安全：PoW 挑战增加进程内一次性防重放（同一挑战不能重复兑换），`nonce` 过期与一次性校验；缓存键与静态库路径增加目录穿越防护
 - 稳定性：请求超时覆盖响应头与响应体读取；冷缓存并发 miss 合并；评分刷新失败后退避；静态库多镜像并发竞速并中止慢请求；旧缓存条目按 TTL 过期
 - 缓存：TMDb `full=false` 静态库回退裁剪 full-only 字段；Trakt 静态库改用扁平 `trakt/<slug>.json` 路径并跳过数字 ID，减少无效请求
 - 兼容性：修复 Bun 入口客户端 IP；补充 Vercel / EdgeOne 适配器本地验证；补充 Wrangler 4.176+ 本地 `.dev.vars` 与 `.env` 覆盖 `[vars]` 的说明

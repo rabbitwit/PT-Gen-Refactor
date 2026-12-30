@@ -127,9 +127,6 @@ export interface FsCacheBackend {
     read(key: string): Promise<string | undefined>
 
     write(key: string, json: string): Promise<void>
-
-    /** 原子创建文件；已存在返回 false。用于跨进程一次性 nonce 等抢占场景 */
-    writeExclusive?(key: string, json: string): Promise<boolean>
 }
 
 /** 持久化缓存句柄；未配置的层保持 undefined */
